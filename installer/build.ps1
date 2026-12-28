@@ -1,0 +1,108 @@
+# Requires Windows, PowerShell 5.1+ and .NET Framework. Build from the repository root.
+[CmdletBinding()]
+param([string]$WixDir)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$work = Join-Path $root '.build\msi'
+$out = Join-Path $root 'downloads'
+New-Item -ItemType Directory -Force -Path $work,$out | Out-Null
+if (!$WixDir) {
+    $archive = Join-Path $work 'wix314-binaries.zip'
+    $WixDir = Join-Path $work 'wix'
+    $digest = '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31'
+    if (!(Test-Path -LiteralPath $archive)) {
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip' -OutFile $archive
+    }
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $digest) { throw 'WiX integrity check failed' }
+    Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
+}
+$WixDir = (Resolve-Path -LiteralPath $WixDir).Path
+$version = '2.2.0'
+$msi = Join-Path $out "MOS-Studio-$version.msi"
+# Per-user component identity follows the installed relative path.
+function Get-ComponentId([string]$Relative) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes('Morichill/MOS-Studio/'+$Relative.ToLowerInvariant())) }
+    finally { $sha.Dispose() }
+    $bytes[7] = ($bytes[7] -band 15) -bor 80
+    $bytes[8] = ($bytes[8] -band 63) -bor 128
+    return [Guid]::new([byte[]]$bytes[0..15])
+}
+$groups = [ordered]@{
+    'INSTALLDIR' = @('MOS-Studio-2.html')
+    'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf')
+    'ExamplesDir' = @(Get-ChildItem (Join-Path $root 'examples') -File | Where-Object Extension -In '.json','.csv' | Sort-Object Name | ForEach-Object {'examples\'+$_.Name})
+    'LegacyDir' = @('legacy\MOS-Studio.html')
+    'OldPdfDir' = @('legacy\output\pdf\MOS-study.pdf')
+    'OldExamplesDir' = @(Get-ChildItem (Join-Path $root 'legacy\examples') -File -Filter '*.json' | Sort-Object Name | ForEach-Object {'legacy\examples\'+$_.Name})
+}
+$parts = @()
+$refs = @()
+foreach ($group in $groups.GetEnumerator()) {
+    $parts += '<DirectoryRef Id="'+$group.Key+'">'
+    foreach ($rel in $group.Value) {
+        $guid = Get-ComponentId $rel
+        $id = 'C'+$guid.ToString('N')
+        $src = [Security.SecurityElement]::Escape((Resolve-Path -LiteralPath (Join-Path $root $rel)).Path)
+        $parts += @"
+<Component Id="$id" Guid="$guid">
+<File Id="F$id" Source="$src" />
+<RegistryValue Root="HKCU" Key="Software\Morichill\MOS Studio\Files" Name="$id" Value="$version" Type="string" KeyPath="yes"/>
+</Component>
+"@
+        $refs += '<ComponentRef Id="'+$id+'"/>'
+    }
+    $parts += '</DirectoryRef>'
+}
+$xml = @"
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+<Product Id="2496E137-8A27-4518-ABDD-FB4A5AA43666" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
+ <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="MOS Studio $version - offline silicon simulator"/>
+ <MajorUpgrade DowngradeErrorMessage="A newer MOS Studio is already installed."/>
+ <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+ <Property Id="ARPNOMODIFY" Value="1"/>
+ <Property Id="ARPURLINFOABOUT" Value="https://github.com/Morichill/MOS-Studio"/>
+ <Directory Id="TARGETDIR" Name="SourceDir">
+  <Directory Id="LocalAppDataFolder"><Directory Id="INSTALLDIR" Name="MOS Studio">
+   <Directory Id="DocsDir" Name="docs"/>
+   <Directory Id="ExamplesDir" Name="examples"/>
+   <Directory Id="LegacyDir" Name="legacy">
+    <Directory Id="OldExamplesDir" Name="examples"/>
+    <Directory Id="OldOutputDir" Name="output"><Directory Id="OldPdfDir" Name="pdf"/></Directory>
+   </Directory>
+  </Directory></Directory>
+  <Directory Id="ProgramMenuFolder"><Directory Id="StudioMenu" Name="MOS Studio"/></Directory>
+ </Directory>
+ $parts
+ <DirectoryRef Id="StudioMenu">
+  <Component Id="Shortcuts" Guid="54AC08B0-02E1-48DF-8B1B-7745300FEC5A">
+   <Shortcut Id="Launch" Name="MOS Studio" Target="[INSTALLDIR]MOS-Studio-2.html" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="Manual" Name="MOS Studio - Tutorial" Target="[DocsDir]Tutorial.pdf" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="Report" Name="MOS Studio - Physics" Target="[DocsDir]Physics.pdf" WorkingDirectory="INSTALLDIR"/>
+   <RemoveFolder Id="StudioMenu" On="uninstall"/>
+   <RemoveFolder Id="RemoveOldPdfDir" Directory="OldPdfDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveOldOutputDir" Directory="OldOutputDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveOldExamplesDir" Directory="OldExamplesDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveLegacyDir" Directory="LegacyDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveDocsDir" Directory="DocsDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveExamplesDir" Directory="ExamplesDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveINSTALLDIR" Directory="INSTALLDIR" On="uninstall"/>
+   <RegistryValue Root="HKCU" Key="Software\Morichill\MOS Studio" Name="Version" Value="$version" Type="string" KeyPath="yes"/>
+  </Component>
+ </DirectoryRef>
+ <Feature Id="Studio" Title="MOS Studio" Level="1"><ComponentRef Id="Shortcuts"/>$refs</Feature>
+</Product>
+</Wix>
+"@
+$wxs = Join-Path $work 'studio.wxs'
+$obj = Join-Path $work 'studio.wixobj'
+Set-Content -LiteralPath $wxs -Value $xml -Encoding UTF8
+& (Join-Path $WixDir 'candle.exe') -nologo -out $obj $wxs
+if ($LASTEXITCODE) { throw 'WiX compiler failed' }
+# ICE91 only discusses ALLUSERS=1. This package is exclusively per-user.
+& (Join-Path $WixDir 'light.exe') -nologo -sice:ICE91 -spdb -out $msi $obj
+if ($LASTEXITCODE) { throw 'WiX linker failed' }
+$hash = (Get-FileHash -LiteralPath $msi).Hash.ToLowerInvariant()
+Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii -Value ($hash+'  '+[IO.Path]::GetFileName($msi))
+Write-Output "$msi $hash"

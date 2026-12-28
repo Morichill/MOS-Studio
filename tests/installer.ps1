@@ -1,0 +1,43 @@
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$pkg = Join-Path $root 'downloads\MOS-Studio-2.2.0.msi'
+$sum = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt') -Raw).Split(' ')[0]
+if ((Get-FileHash $pkg).Hash -ne $sum) { throw 'MSI digest mismatch' }
+$dir = Join-Path $env:LOCALAPPDATA 'MOS Studio'
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'MOS Studio'
+$key = 'HKCU:\Software\Morichill\MOS Studio'
+foreach ($p in @($dir,$menu,$key)) {
+    if (Test-Path -LiteralPath $p) { throw "Existing user installation, not testing on this profile: $p" }
+}
+function Invoke-StudioMsi([string]$Action) {
+    $log = Join-Path $root ".build\msi-$Action.log"
+    $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -WindowStyle Hidden -Wait -PassThru -ArgumentList "/$Action `"$pkg`" /qn /norestart /l*v `"$log`""
+    if ($process.ExitCode -ne 0) { throw "Windows Installer exit $($process.ExitCode). See $log" }
+}
+New-Item -ItemType Directory -Force -Path (Join-Path $root '.build') | Out-Null
+Invoke-StudioMsi 'i'
+try {
+    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.2.0') { throw 'Wrong version' }
+    $shell = New-Object -ComObject WScript.Shell
+    $links = @{'MOS Studio'='MOS-Studio-2.html';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf'}
+    foreach ($entry in $links.GetEnumerator()) {
+        $path = Join-Path $menu ($entry.Key+'.lnk')
+        if (!(Test-Path -LiteralPath $path) -or $shell.CreateShortcut($path).TargetPath -ne (Join-Path $dir $entry.Value)) { throw "Bad shortcut: $path" }
+    }
+    $payload = @(Get-ChildItem -LiteralPath $dir -File -Recurse)
+    if ($payload.Count -lt 30) { throw 'Incomplete installation' }
+    foreach ($file in $payload) {
+        $original = Join-Path $root $file.FullName.Substring($dir.Length+1)
+        if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw "Mismatch: $original" }
+    }
+    Write-Output "Verified $($payload.Count) files and 3 Start menu shortcuts."
+} finally {
+    Invoke-StudioMsi 'x'
+}
+foreach ($p in @($dir,$menu,$key)) {
+    if (Test-Path -LiteralPath $p) { throw "Uninstall left files or configuration: $p" }
+}
+Write-Output 'Uninstall passed.'
