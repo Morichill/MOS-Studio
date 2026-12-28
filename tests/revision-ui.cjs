@@ -1,7 +1,7 @@
 "use strict";
 const {chromium}=require("playwright"),assert=require("node:assert/strict"),path=require("node:path"),{pathToFileURL}=require("node:url"),fs=require("node:fs");
 process.chdir(path.join(__dirname,".."));
-const tmp=process.env.MOS_SHOTS||"../.work/v21";
+const tmp=process.env.MOS_SHOTS||".build/shots";
 fs.mkdirSync(tmp,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({channel:process.env.CHANNEL||"msedge",headless:true});

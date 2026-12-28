@@ -4,6 +4,7 @@
 "use strict";
 const L=root.Laser||require("./physics.js");
 const {q,e0,kB,h,pi,sq,vec,clip}=L;
+const M=root.MosPhysics||require("./mos.js");
 const P=root.Plasma||require("./plasma.js");
 const soft=x=>Math.max(0,x)+Math.log1p(Math.exp(-Math.abs(x)));
 function gate(p){
@@ -97,8 +98,25 @@ function makeBase(p,g,profile,after=false){
  }
  return {indices:z,y,D,mn,mp,invTau,stored,front,loss,check,lowFraction,drop,turnOff,tau:stored/p.inj*1e9};
 }
+function detailed(result,base){
+ const {p,g,depth}=result;
+ const zero=vec(g.nz);
+ const state=after=>{
+   const mos=M.make(p,g,after?depth:zero,after,base),point=mos.solve(p.vg,0,true);
+   return {mos,point,Vt:mos.Vt,T:p.T0,mu:point.mu,mp:p.mup,C:base.C,photo:0,thermal:1,dg:0};
+ };
+ const initial=state(false),final=p.deltaOx||p.deltaDit||depth.some(v=>v>0)?state(true):initial;
+ function transient(s){
+   const dg=q*p.trapSheet*1e4*s.filled*p.trapSign/base.C;
+   const thermal=(p.T0/s.Tch)**p.tmob;
+   return {...initial,dg,Vt:initial.Vt-dg,T:s.Tch,thermal,mu:initial.mos.solve(p.vg+dg,0).mu*thermal,
+      fastFlux:s.fastFlux_mA,bodyFlux:s.bodyFlux_mA};
+ }
+ return {initial,final,p,g,base,def:final.point.impact,sheet:final.mos.chargeSheet,shift:final.Vt-initial.Vt,transient};
+}
 function prepare(result){
  const {p,g,depth}=result,base=gate(p);
+ if(M.enabled(p))return detailed(result,base);
  const before=vec(g.nz);
  const def=depth.reduce((s,v,i)=>s+v*g.gate[i],0);
  const effLength=p.gateDepth*1e-9*(-Math.expm1(-(g.back-g.front)/(p.gateDepth*1e-9)));
@@ -149,6 +167,7 @@ function igbtCurrent(p,s,Vg,Vd){
  return .5*(low+high);
 }
 function channel(p,s,Vg,Vd){
+ if(s.mos)return s.mos.current(Vg+s.dg,Vd,s.thermal);
  if(p.type==="igbt")return igbtCurrent(p,s,Vg,Vd);
  const mu=s.mu*1e-4,W=p.W*1e-6,length=p.L*1e-6,vt=kB*s.T/q;
  const F=v=>soft(v/(2*vt)),u=(Vg-s.Vt)/p.slope,f=F(u);
@@ -165,7 +184,8 @@ function channel(p,s,Vg,Vd){
  }
  return .5*(l+r)*1e3;
 }
-function direct(p,s,Vd){
+function direct(p,s,Vd,Vg=p.vg){
+ if(s.mos){const a=M.opticalCurrent(p,s,Vg,Vd);return a.primary+a.bipolar}
  if(!s.photo||!Vd)return 0;
  const igbt=p.type==="igbt",length=(igbt?p.depth-p.driftStart:p.L)*1e-6,E=Vd/length;
  const v=(mu,max)=>mu*1e-4*E/Math.hypot(1,mu*1e-4*E/max);
@@ -173,11 +193,12 @@ function direct(p,s,Vd){
  // q times the collected areal excess, weighted with the inverse transit time.
  return igbt?q*s.photo*speed/length:q*s.photo*1e4*speed*p.W*1e-6*1e3;
 }
-function current(p,s,Vg,Vd){return channel(p,s,Vg,Vd)+direct(p,s,Vd)}
+function current(p,s,Vg,Vd){return channel(p,s,Vg,Vd)+direct(p,s,Vd,Vg)}
 function transconductance(p,s,Vg,Vd){
  return (channel(p,s,Vg+.0001,Vd)-channel(p,s,Vg-.0001,Vd))/.0002;
 }
 function nsheet(p,s,Vg){
+ if(s.mos)return s.mos.solve(Vg+s.dg,0).ns;
  const v=p.slope*kB*s.T/q;
  return s.C*v*soft((Vg-s.Vt)/v)/q*1e-4;
 }
@@ -202,15 +223,26 @@ function evaluate(r){
  const {p,g,signal}=r,d=prepare(r);
  r.dev=d;
  const igbt=p.type==="igbt";
+ if(M.enabled(p))r.collection=M.kinetics(p,signal);
  r.unit=igbt?"А/см²":"мА";
  const Vg=p.vg,Vd=p.vd,before=current(p,d.initial,Vg,Vd),after=current(p,d.final,Vg,Vd);
- let filtered=0,integral=0,index=0,peak=0,low=0,filteredIndex=0;
+ let filtered=0,integral=0,bipolarCharge=0,lastGain=0,index=0,peak=0,low=0,filteredIndex=0;
  for(let j=0;j<signal.length;j++){
    const a=signal[j],dt=j?a.t-signal[j-1].t:0,s=d.transient(a);
+   if(s.mos)Object.assign(a,M.opticalCurrent(p,s,Vg,Vd));
    a.direct=direct(p,s,Vd);a.channel=channel(p,s,Vg,Vd)-before;
    a.delta=a.channel+a.direct;a.current=before+a.delta;a.mu=s.mu;a.vt=s.Vt;
    filtered=p.rc===0?a.delta:filtered+(a.delta-filtered)*(-Math.expm1(-dt/p.rc));a.filtered=filtered;
-   integral+=a.delta*dt;
+   if(s.mos){
+     // Integrate the exact carrier outflow, with endpoint-averaged gain.
+     const gain=M.opticalCurrent(p,{...s,bodyFlux:1},Vg,Vd).bipolar;
+     if(j){
+       const prev=signal[j-1];
+       bipolarCharge+=q*1e15*.5*(gain+lastGain)*(a.releasedHoles-prev.releasedHoles);
+       integral+=.5*(prev.channel+a.channel)*dt;
+     }
+     lastGain=gain;
+   }else integral+=a.delta*dt;
    if(Math.abs(p.delay-a.t)<Math.abs(p.delay-signal[index].t))index=j;
    if(Math.abs(a.delta)>Math.abs(signal[peak].delta))peak=j;
    if(Math.abs(a.filtered)>Math.abs(signal[filteredIndex].filtered))filteredIndex=j;
@@ -228,6 +260,25 @@ function evaluate(r){
     tau:j>=0&&d.final.bulk.profileAt?d.final.bulk.profileAt[j].tauEffective_ns:g.active[i]?1e9/(1e9/p.tau+p.thvel*p.sigma*Nt):null,
     plasma0:j>=0?d.initial.bulk.y[j]*p.jTest*1e-6:null,plasma:j>=0?d.final.bulk.y[j]*p.jTest*1e-6:null};
  });
+ if(M.enabled(p)){
+   const props=state=>{
+     const gm=transconductance(p,state,Vg,Vd),v=state.Vt-.15;
+     const i0=channel(p,state,v-.005,Vd),i1=channel(p,state,v+.005,Vd);
+     const swing=i1>i0&&i0>0?10/Math.log10(i1/i0):null;
+     return {Vt:state.Vt,gm,swing,mu:state.mu,Ioff:channel(p,state,0,Vd),Ion:channel(p,state,p.vgMax,Vd),ns:state.point.ns,field:state.point.field,
+      psi:state.point.psi,it:state.point.it_Cm2,oxide:state.mos.oxide,...state.mos.diagnostics()};
+   };
+   const pre=props(d.initial),post=props(d.final);
+   const at=d.transient(signal[peak]);
+   const primary=signal[peak].primary,bipolar=signal[peak].bipolar;
+   const trap=channel(p,{...at,thermal:1},Vg,Vd)-before;
+   const thermal=signal[peak].channel-trap;
+   r.mos={pre,post,trap,thermal,primary,bipolar,
+     charge_fC:q*1e15*r.collection.out*(-Math.expm1(-Vd/p.collectionBias)),
+     bipolar_fC:bipolarCharge};
+   r.electrical.integral+=r.mos.charge_fC+bipolarCharge;
+   r.check.terminal=r.collection.err;
+ }
  r.profiles=gn;
  return r;
 }

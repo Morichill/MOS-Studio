@@ -3,6 +3,16 @@
 "use strict";
 const L=root.Laser||require("./physics.js"),D=root.Device||require("./device.js");
 const {q,pi,vec,clip,sq}=L;
+// Finite-thickness, undepleted Gaussian limit. Integrate only active Si
+// slabs (a transparent BOX contributes neither pairs nor optical path change).
+function weakTPA({p,b,g,generated}){
+ if(b.key!=="si"||!b.beta||b.alpha||p.shape!=="gauss"||p.pulse!=="gauss"||!b.eff||!b.energy)return null;
+ const theta=z=>Math.atan((z-p.focus*1e-6)/b.zr);
+ let length=0;
+ for(let i=0;i<g.nz;i++)if(g.active[i])length+=b.zr*(theta(g.Z[i+1])-theta(g.Z[i]));
+ const pairs=b.beta*(b.energy*b.eff)**2*Math.sqrt(2*Math.log(2)/pi)*length/(2*b.photon*pi*b.waist**2*p.width*1e-12);
+ return {pairs,relative:generated/pairs-1,effective_um:1e6*length};
+}
 function warnings(r){
  const {p,b,peaks,g,electrical:e,check}=r,a=[];
  const warn=(code,text,severity=1)=>a.push({code,text,severity});
@@ -22,9 +32,26 @@ function warnings(r){
   if(p.depth-p.driftStart>200)warn("thick","В толстой базе упрощённый перенос может сильно завысить падение напряжения. Сопоставьте с разделом о 3300 В в отчёте.",2);
   }
  }
+ if(r.mos){
+   const {pre:a,post:b}=r.mos;
+   if(Math.max(a.worst,b.worst)>1e-7)warn("poisson","Нарушена нейтральность зарядов затвора, границы и Si.",3);
+   if(r.collection.feed>0&&r.collection.feed<100)warn("count","В область сбора попадает в среднем менее 100 пар. Детерминированный ответ описывает среднее, флуктуации одного импульса могут быть велики.");
+   if(p.L<.25)warn("short","Для малых длин канала становятся существенными DIBL, продольное поле и баллистический перенос.",2);
+   if(p.stack==="bulk"&&p.depth*1e-6<2*r.dev.base.wdep)warn("substrate","Нижняя граница проходит вблизи области обеднения. Увеличьте толщину Si.",2);
+   if(Math.max(a.peakN,b.peakN)>2.8e19)warn("degenerate","У верхнего предела развёртки проверьте вырождение и квантовое ограничение. Для n и p использована статистика Больцмана.");
+   if(p.deltaDit||p.deltaOx)warn("interface","ΔNₒₓ и ΔDᵢₜ задают отдельный опыт после воздействия. Их значения не следуют из флюенса.");
+   if(p.bodyMode==="floating"&&p.stack==="soi")warn("floating","Вклад плавающего тела оценён по временам и усилению из настроек. Сбор фотозаряда связан с оптическим расчётом в одном направлении.");
+   if(r.collection.fast+r.collection.holes>Math.max(1,.02*r.collection.feed))warn("unsettled","К концу окна не весь сигнальный заряд релаксировал. Увеличьте время наблюдения.",2);
+ }
+ if(r.phase.wave){
+   if(r.phase.wave.edgeFraction>.005||r.phase.wave.maxPhaseStep>.4)warn("wave-grid","Волновой расчёт недоразрешён по радиусу или нелинейной фазе. Сравните сетки и уменьшите энергию.",3);
+   if(p.type==="mos"&&p.stack==="soi")warn("box-optics","Для волны принята однородная дифракционная длина в Si. В BOX выключено поглощение, многолучевая интерференция не рассчитана.");
+ }else if(Math.max(r.phase.kerr,r.phase.drude)>.5)warn("phase-path","Набег нелинейной фазы существенен. Для гауссова пучка в Si сравните с волновой моделью.",2);
+ if(p.damage==="yield")warn("yield","Коэффициент Y требует независимых данных по активным центрам. Вероятность структурного изменения по микроскопии не задаёт Y.");
  if(b.alpha>0&&b.ev<b.m.gap)warn("tail","При подзонном однофотонном поглощении энергия пары ограничена энергией одного фотона для обоих каналов. Проверьте долю паразитного поглощения.",2);
  if(peaks.tMax.peak+p.T0>=b.m.warn)warn("phase",b.key==="gan"?"Температура вышла за выбранную область модели GaN. Декомпозиция не рассчитывается.":"Температура достигла области плавления. Фазовый переход и абляция не описаны. Результаты после нагрева недостоверны.",3);
  else if(peaks.tMax.peak>150)warn("heating","Нагрев выше 150 К. Нужны температурные зависимости оптики, теплопроводности и запрещённой зоны.",2);
+ if(b.key==="si"&&p.lambda>=1200&&peaks.nMax.peak>=1e20)warn("critical","Сильная ионизация Si. Возмущительная поправка Друде, постоянные оптические параметры и отсутствие отражения от плазмы исключают количественный прогноз.",3);
  if(peaks.nMax.peak>1e19)warn("plasma","Плотность пар превышает 10¹⁹ см⁻³. Вырождение, экранирование, изменение отражения и плазменная расфокусировка могут изменить результат.",2);
  if(b.na>b.n)warn("angle","Указанная перетяжка требует NA выше показателя преломления. Параксиальная модель неприменима.",3);
  else if(b.na>.65*b.n)warn("paraxial","Велик угол сходимости. Уточните векторную дифракцию, рефракцию и сферическую аберрацию.",2);
@@ -36,12 +63,12 @@ function warnings(r){
  if(b.key==="gan"&&p.lambda>990)warn("ganIndex","Вне таблицы GaN показатель преломления удерживается на последнем значении. Нужны собственные данные.");
  if(p.probeR*1e-6>g.rmax)warn("probe","Датчик расположен за радиальной границей. Выберите меньший r.",2);
  if(p.delay<r.signal[0].t||p.delay>r.signal.at(-1).t)warn("delay","Задержка вне расчётного окна. Для ВАХ взята ближайшая доступная точка.");
- if(p.pulses>1&&["dose","thermal"].includes(p.damage)){
+ if(p.pulses>1&&["dose","thermal","yield"].includes(p.damage)){
     if(1e6/p.rep<2*b.extent*p.width+p.tail||r.signal.at(-1).Tmax>p.T0+2)
        warn("repetition","Для серии может быть значим накопленный нагрев. Расчёт серии переносит только центры между идентичными остывшими состояниями.",2);
  }
  if((p.input==="average"||p.pulses>1)&&p.width*p.rep>1e6)warn("overlap","Заданная ширина превышает период следования. Не применяйте расчёт изолированных импульсов.",3);
- if(["dose","thermal"].includes(p.damage))warn("surrogate","Концентрация созданных центров зависит от заданной калибровки. Это сценарная оценка. Фокус не определяет глубину дефекта однозначно.");
+ if(["dose","thermal","yield"].includes(p.damage))warn("surrogate","Концентрация созданных центров зависит от заданной калибровки. Это сценарная оценка. Фокус не определяет глубину дефекта однозначно.");
  if(p.damage==="thermal"&&peaks.tMax.peak>0&&r.signal.at(-1).Tmax>p.T0+.05*peaks.tMax.peak)warn("cooling","Тепловой интеграл обрывается до остывания. Увеличьте время наблюдения и проверьте теплоотвод.",2);
  if(peaks.Nt.peak&&peaks.Nt.span>p.depth*.7)warn("broad","Полуширина охватывает большую часть области. Выделить локальный слой по позиции максимума нельзя.");
  if(p.damage==="measured"&&(p.profile[0][0]>0||p.profile.at(-1)[0]<p.depth))warn("profile","За диапазоном загруженного профиля добавочные центры приняты равными нулю.");
@@ -66,6 +93,14 @@ function summary(r){
     signal_unit:r.unit,initial:e.before,post:e.after,delta_pct:e.delta,transient:e.peak.delta,peak_ps:e.peak.t,
     gm_initial:e.pre.gm,gm_post:e.post.gm,monitored_z_um:p.probeZ,monitored_r_um:p.probeR,energy_error:check.optical,
     heat_error:check.thermal,pair_error:check.carriers,quality:p.quality,damage:p.damage,status:r.status,flags:r.issues.map(a=>a.code).join("|")};
+ if(r.mos){
+   const {pre,post,charge_fC,bipolar_fC}=r.mos;
+   Object.assign(s,{mosModel:p.mosModel,propagation:p.propagation,bodyMode:p.bodyMode,
+     dVT_mV:1e3*(post.Vt-pre.Vt),SS0_mV:pre.swing,SS1_mV:post.swing,Ioff0_mA:pre.Ioff,Ioff1_mA:post.Ioff,
+     Ion0_mA:pre.Ion,Ion1_mA:post.Ion,primary_fC:charge_fC,bipolar_fC,feed:r.collection.feed,
+     psi0_V:pre.psi,psi1_V:post.psi,deltaOx:p.deltaOx,deltaDit:p.deltaDit,stableYield:p.stableYield,
+     kerr_rad:r.phase.kerr,drude_rad:r.phase.drude,gauss_res_Cm2:Math.max(pre.worst,post.worst)});
+ }
  if(p.type==="igbt")for(const [i,v] of [e.pre,e.post].entries()){
    s.solver=p.solver;s.recomb_base=p.solver==="fv"?p.recombBase:"linear";
    const bulk=(i?r.dev.final:r.dev.initial).bulk;
@@ -137,6 +172,7 @@ function fitDose(data,ceiling){
 // Photon histories for fixed passive optics. The inhomogeneous path law is
 // inverted analytically in each cell. Each history represents equal incident energy.
 function photons(p,count=30000,seed=421){
+ if(p.propagation==="wave")throw Error("Трассировка пакетов не проверяет интерференцию волн.");
  L.validate(p);
  if(!Number.isInteger(count)||count<100||count>300000||!Number.isInteger(seed)||seed<0||seed>4294967295)throw Error("Число историй 100…300 000, целое начальное число 0…4294967295.");
  const b=L.beam(p),g=L.mesh(p,b),{ts,pulse,integral}=L.timeline(p,b);
@@ -179,6 +215,7 @@ function photons(p,count=30000,seed=421){
     caution:hit<30||count-hit<30,fcaDisabled:p.fca>0};
 }
 function mcCheck(p,count,seed){
+ if(p.propagation==="wave")throw Error("Пакетная проверка относится к заданным лучам. Выберите этот способ на вкладке «Лазер».");
  const test={...p,fca:0},r=run(test),mc=photons(test,count,seed);
  const reference=r.absorbed*1e9,energy=r.b.energy*r.b.eff;
  const bins=Array.from(r.g.z,(v,i)=>{
@@ -189,6 +226,9 @@ function mcCheck(p,count,seed){
 }
 function plan(p,key,start,stop,n,log=false,quality=p.quality){
  const valid=["energy","width","focus","waist","lambda","na","manualZ","manualN","pulses","Us","tau","mu","vg","tox","barrier","ns","charge","sigma","offset","alpha","beta","quality","trans","peakPower","avgPower"];
+ if(p.pulse==="satellite")valid.push("satContrast","satWidth","satDelay");
+ if(p.damage==="yield")valid.push("stableYield");
+ if(p.type==="mos"&&p.mosModel==="poisson")valid.push("dit0","deltaDit","deltaOx","oxidePos","backBias","fieldScale","bodyGain","bodyTime","collectionTime","L","W","NA","vsb","film","box");
  if(p.type==="igbt"&&p.solver==="fv")valid.push("fsWidth","fsDoping","fsTau","fsMob","srhRatio","inj","jTest","extract","ND","bulkMu","bulkMup");
  if(p.damage==="addedRate")valid.push("layerStart","layerThickness","layerRate");
  if(!valid.includes(key))throw Error("Выберите параметр серии.");
@@ -196,7 +236,7 @@ function plan(p,key,start,stop,n,log=false,quality=p.quality){
  if(key==="quality"&&(start!==1||stop!==3||n!==3||log))throw Error("Проверка сетки использует диапазон 1…3 с тремя точками.");
  if(["manualZ","manualN"].includes(key)&&p.damage!=="manual")throw Error("Сначала выберите заданный гауссов слой.");
  if(key==="Us"&&p.damage!=="dose")throw Error("Выберите режим дефектов по энергии.");
- if(key==="pulses"&&!["thermal","dose"].includes(p.damage))throw Error("Число импульсов используется в энергетическом и термическом режимах.");
+ if(key==="pulses"&&!["thermal","dose","yield"].includes(p.damage))throw Error("Число импульсов используется в энергетическом и термическом режимах.");
  const values=[];
  for(let i=0;i<n;i++){
    let x=i===0?start:i===n-1?stop:log?start*(stop/start)**(i/(n-1)):start+(stop-start)*i/(n-1);
@@ -233,6 +273,6 @@ function csv(rows,ru=false){
    const t=String(v).replaceAll('"','""');return '"'+t+'"';
  }).join(sep))].join("\r\n");
 }
-root.Experiment={run,summary,axial,crossSection,parsePairs,fitDose,photons,mcCheck,plan,matrixPlan,best,csv,warnings};
+root.Experiment={run,weakTPA,summary,axial,crossSection,parsePairs,fitDose,photons,mcCheck,plan,matrixPlan,best,csv,warnings};
 if(typeof module!=="undefined")module.exports=root.Experiment;
 })(globalThis);

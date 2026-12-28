@@ -1,14 +1,17 @@
 "use strict";
 const L=Laser,D=Device,X=Experiment;
-const examples={power:"IGBT · 3300 В, SRH + FS",buried:"IGBT · фокус в базе, 200 фс",mos:"МОП · КНИ, 532 нм",ring:"МОП · кольцо, 10 пс",nano:"МОП · нагрев, 10 нс",sheet:"МОП · заданный слой",gan:"GaN · УФ, 355 нм",tpa:"GaN · два фотона, 600 нм",gaas:"GaAs · ближний ИК, 800 нм",pulseTrain:"GaAs · 20 импульсов",igbt:"IGBT · без новых центров"};
-const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"Антигаусс · диск",flat:"Плоский диск",super:"Супергаусс"},pulse:{gauss:"Гаусс",rect:"Прямоугольник",sech:"sech²",double:"Пара гауссовых"},
+const examples={mos1550:"МОП · КНИ, 1550 нм",mosVolume:"МОП · объём Si, 800 фс",mosInterface:"МОП · дефекты границы",power:"IGBT · 3300 В, SRH + FS",buried:"IGBT · фокус в базе, 200 фс",mos:"МОП · КНИ, 532 нм",ring:"МОП · кольцо, 10 пс",nano:"МОП · нагрев, 10 нс",sheet:"МОП · заданный слой",gan:"GaN · УФ, 355 нм",tpa:"GaN · два фотона, 600 нм",gaas:"GaAs · ближний ИК, 800 нм",pulseTrain:"GaAs · 20 импульсов",igbt:"IGBT · без новых центров"};
+const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"Антигаусс · диск",flat:"Плоский диск",super:"Супергаусс"},pulse:{satellite:"Гаусс и спутник",gauss:"Гаусс",rect:"Прямоугольник",sech:"sech²",double:"Пара гауссовых"},
  input:{energy:"Энергия импульса",peak:"Пиковая мощность",average:"Средняя мощность",fluence:"Пиковый флюенс в перетяжке"},
  source:{front:"От затвора",back:"С тыла"},focusMode:{waist:"Радиус w₀",na:"Апертура NA"},stack:{soi:"Кремний на изоляторе",bulk:"Объёмный кремний"},
  recombBase:{srh:"SRH и слой",abc:"SRH, слой, B и Оже при p ≈ n"},
+ propagation:{rays:"Заданный пучок",wave:"Волна · Керр и плазма"},
+ mosModel:{compact:"Компактная · 2.1",poisson:"Пуассон и ток канала"},
+ bodyMode:{tied:"С контактом",floating:"Плавающее"},
  solver:{fv:"Нелинейная · SRH + FS",classic:"Линейная · версия 2.0"},
- damage:{addedRate:"Слой Δ(1/τ) · IGBT",off:"Без новых центров",dose:"По поглощённой энергии",thermal:"Термическая активация",manual:"Заданный гауссов слой",measured:"Профиль из CSV"},
+ damage:{yield:"Выход центров на пару",addedRate:"Слой Δ(1/τ) · IGBT",off:"Без новых центров",dose:"По поглощённой энергии",thermal:"Термическая активация",manual:"Заданный гауссов слой",measured:"Профиль из CSV"},
  quality:{1:"1 · обзор",2:"2 · стандарт",3:"3 · подробно"}};
-let current=null,draft,worker,task,reference=null,scan=null,mc=null,gridTest=null,filePurpose,tab="map",side="laser",example="buried",dirty=false,timeIdx=0,unitMode={},shownError=false;
+let current=null,draft,worker,task,reference=null,scan=null,mc=null,gridTest=null,filePurpose,tab="silicon",side="device",example="mos1550",dirty=false,timeIdx=0,unitMode={},shownError=false;
 const opts=(obj,value)=>Object.entries(obj).map(([v,t])=>'<option value="'+v+'" '+(String(value)===v?'selected':'')+'>'+t+'</option>').join("");
 const units={width:{"фс":.001,"пс":1,"нс":1000},energy:{"пДж":.001,"нДж":1,"мкДж":1000}};
 function autoUnits(){unitMode={width:draft.width<1?"фс":draft.width>=1000?"нс":"пс",energy:draft.energy<1?"пДж":draft.energy>=1000?"мкДж":"нДж"}}
@@ -31,29 +34,37 @@ function fields(reset=false){
   const power={energy:["energy","Энергия E"],peak:["peakPower","Пик P","Вт"],average:["avgPower","Средняя P","мВт"],fluence:["fluence","Флюенс F","Дж/см²"]}[p.input];
   html=group("Импульс","wave",num("lambda","Длина волны",nm)+num("width","Ширина FWHM")+
    sel("pulse","Во времени",false)+sel("shape","В пространстве",false)+(p.shape==="super"?num("order","Порядок m"):"")+(p.pulse==="double"?num("separation","Разнос","× FWHM"):"")+
+   (p.pulse==="satellite"?num("satWidth","Спутник","пс")+num("satDelay","Сдвиг","пс")+num("satContrast","Пик спутника / основной","",true)+hint("Отрицательное время задаёт предымпульс. Энергия распределяется между двумя гауссовыми импульсами."): "")+
    sel("input","Способ задания энергии")+num(...power)+num("rep","Частота","МГц")+hint("200 фс — 10 нс. Энергия до потерь. Для пары задаётся ширина каждого пика и общая энергия."))+
-   group("Фокусировка","sun",sel("source","Вход",false)+num("focus","Глубина z𝒇",um)+sel("focusMode","Задать через",false)+(p.focusMode==="na"?num("na","Апертура NA"):num("waist","Радиус w₀",um))+num("m2","Фактор M²")+num("trans","Пропускание","0…1")+hint("Глубина z отсчитывается от освещённой грани. Для гаусса w₀ соответствует уровню 1/e²."))+
+   group("Фокусировка","sun",(!het?sel("propagation","Распространение")+(p.propagation==="wave"?num("kerr","Керр n₂","см²/Вт",true)+hint("Гаусс с M² = 1. Дифракция, эффект Керра и плазменная расфокусировка при λ ≥ 1200 нм."):""):"")+sel("source","Вход",false)+num("focus","Глубина z𝒇",um)+sel("focusMode","Задать через",false)+(p.focusMode==="na"?num("na","Апертура NA"):num("waist","Радиус w₀",um))+num("m2","Фактор M²")+num("trans","Пропускание","0…1")+hint("Глубина z отсчитывается от освещённой грани. Для гаусса w₀ соответствует уровню 1/e²."))+
    group("Поглощение и отражение","eye",num("reflect","Отражение R")+num("alpha","Межзонное α","см⁻¹")+num("beta","Два фотона β","см/ГВт")+num("parasitic","Потери αₚ","см⁻¹")+num("fca","Свободные носители σ",sig,true)+hint("−1 для R, α или β включает автоматический выбор. β задан приближённо. Значения и формулы приведены на вкладке «Пучок» и в отчёте."),false);
  }
  if(side==="device"){
-  html=group("Геометрия","layers",(p.type==="mos"?sel("stack","Структура")+(p.stack==="soi"?num("film","Плёнка Si",nm)+num("box","SiO₂ (BOX)",nm):""):"")+
+  html=group("Геометрия","layers",(p.type==="mos"?sel("mosModel","Модель канала")+sel("stack","Структура")+(p.stack==="soi"?num("film","Плёнка Si",nm)+num("box","SiO₂ (BOX)",nm):""):"")+
    num("depth","Толщина",um)+num("activeR","Радиус сбора",um)+num("offset","Смещение",um)+num("gateDepth","Вес затвора",nm)+(is?"":num("L","Длина L",um)+num("W","Ширина W",um))+
-   hint("Радиус и смещение задают круг усреднения относительно оси пучка. Вес затвора убывает в e раз на указанной длине."))+
+   hint(p.type==="mos"&&p.mosModel==="poisson"?"Сбор и профиль Nₜ вычисляются под прямоугольником L × W. Смещение вдоль канала. Круг задаёт зонд температуры и заполнения ловушек.":"Радиус и смещение задают круг усреднения относительно оси пучка. Вес затвора убывает в e раз на указанной длине."))+
    group(het?"Барьер и 2DEG":"Электростатика МОП","charge",(het?num("barrier","Барьер",nm)+num("epsBar","ε барьера")+num("ns","Плотность nₛ","см⁻²")+num("quantum","Центроид",nm):
-   num("tox","Оксид",nm)+num("kox","ε оксида")+num("NA","Акцепторы",N)+num("work","ΔΦₘₛ","В")+num("qox","Qₒₓ / q","см⁻²")+num("vsb","U подложки","В"))+num("vtTrim","Поправка Vₜ","В")+num("slope","Фактор n"))+
+   num("tox","Оксид",nm)+num("kox","ε оксида")+num("NA","Акцепторы",N)+num("work","ΔΦₘₛ","В")+num("qox","Qₒₓ / q","см⁻²")+num("vsb","U подложки","В"))+num("vtTrim","Поправка Vₜ","В")+(p.type==="mos"&&p.mosModel==="poisson"?"":num("slope","Фактор n")))+
+   (p.type==="mos"&&p.mosModel==="poisson"?group("Канал и фотосбор","curve",
+     num("dit0","Dᵢₜ до","см⁻² эВ⁻¹",true)+num("fieldScale","Поле Eμ","МВ/см")+num("interfaceScale","Nμ","см⁻²")+
+     num("collectionTime","Сбор τс","пс")+num("collectionBias","U сбора","В")+
+     (p.stack==="soi"?num("backBias","Задний затвор","В",true)+sel("bodyMode","Тело КНИ")+(p.bodyMode==="floating"?num("bodyTime","Время дырок","пс")+num("bodyGain","Усиление"):""):"")+
+     hint("Подвижность в разделе ниже задаётся при нулевом эффективном поле. Коэффициент сбора и глубина затухания определяют долю возбуждённых пар.")):"")+
    group("Смещение и развёртка","bolt",num("vg",is?"U ЗЭ":"U ЗИ","В")+num("vd",is?"U КЭ":"U СИ","В")+num("vgMin","Мин. затвор","В")+num("vgMax","Макс. затвор","В")+num("vdMax",is?"Макс. U КЭ":"Макс. U СИ","В"))+
    group("Проводимость","chip",num("mu","μ электронов",mu)+(is?"":num("mup","μ дырок",mu)+num("contact","Контакты","Ом·мм"))+num("vsat","Скорость vₛ","км/с")+num("tmob","Показатель T")+num("collection","Сбор","0…1")+num("photoDepth","Глубина сбора",um)+num("rc","Фильтр τRC","пс"),false)+
    (is?group("База и инжекция","grid",sel("solver","Перенос в базе")+num("driftStart","Начало x",um)+num("ND","Доноры",N)+num("bulkMu","μₙ базы",mu)+num("bulkMup","μₚ базы",mu)+num("jTest","Тест J","А/см²")+num("inj","Инжекция η")+(p.solver==="fv"?sel("recombBase","Рекомбинация в базе")+num("srhRatio","τₙ / τₚ")+num("fsWidth","Буфер FS",um)+num("fsDoping","Доноры FS",N)+num("fsTau","τₚ буфера","нс")+num("fsMob","μ в FS / μ базы","",true)+hint("При τₚ буфера = 0 время общее. Толщина базы равна толщине прибора без передней части и FS."):num("splitInj","Доля у эмиттера","0…1",true))+num("extract","S эмиттера","м/с")+num("offExtract","S при выкл.","м/с")+num("ron","Серия","мОм·см²")+num("vJ","Vⱼ при J=100","В")+num("gmArea","Коэффициент канала","А/(см²·В²)",true)):"");
  }
  if(side==="damage"){
-  const active=["thermal","dose"].includes(p.damage);
+  const active=["thermal","dose","yield"].includes(p.damage);
   html=group("Остаточные центры","layers",sel("damage","Механизм")+
-   (active?num("ceiling","Насыщение",N)+num("pulses","Импульсов")+num("retention","Сохранение")+num("rep","Частота","МГц")+
-    (p.damage==="addedRate"?num("layerStart","Начало x",um)+num("layerThickness","Толщина δ",um)+num("layerRate","Добавка Δ(1/τ)","с⁻¹",true)+hint("x от затвора. Слой действует на рекомбинацию в базе после облучения. Подвижность и заряд ловушек сохраняются."):
+   (p.damage==="addedRate"?num("layerStart","Начало x",um)+num("layerThickness","Толщина δ",um)+num("layerRate","Добавка Δ(1/τ)","с⁻¹",true)+hint("x от затвора. Меняется только рекомбинация в базе."):
+    active?num("ceiling","Насыщение",N)+num("pulses","Импульсов")+num("retention","Сохранение")+num("rep","Частота","МГц")+
+    (p.damage==="yield"?num("stableYield","Y · центров на пару","0…1",true)+hint("Условная эффективность сохранения активных центров. Ноль оставляет только обратимое возбуждение."):
     p.damage==="dose"?num("Us","Масштаб Uₛ",vol)+num("exponent","Степень m")+'<button class="wide smallbtn" type="button" id="fit">Подобрать Uₛ и m из CSV</button>'+hint("Колонки U (Дж/см³) и Nₜ (см⁻³) после одного импульса. Сначала задайте насыщение."):
     num("activation","Барьер Eₐ","эВ")+num("freq","Попытки ν","с⁻¹"))+hint("Модель требует калибровки. Между импульсами предполагается остывание."):
     p.damage==="manual"?num("manualZ","Центр x",um)+num("manualSigma","СКО σ",um)+num("manualN","Амплитуда",N,true)+hint("Координата x идёт от затвора. Профиль независим от света."):
     p.damage==="measured"?'<button type="button" class="wide smallbtn" id="profile">Загрузить CSV · '+p.profile.length+' точек</button>'+hint("Два столбца, x от затвора в мкм по возрастанию и Nₜ в см⁻³. Вне диапазона ноль."):hint("Остаётся только обратимый отклик и захват на существующих ловушках.")))+
+   (p.type==="mos"&&p.mosModel==="poisson"?group("Граница Si / SiO₂","charge",num("deltaOx","ΔNₒₓ","см⁻²")+num("oxidePos","xₒₓ / tₒₓ","0…1")+num("deltaDit","ΔDᵢₜ","см⁻² эВ⁻¹",true)+hint("Независимые изменения после обработки. xₒₓ отсчитывается от Si к металлу. Знак ΔNₒₓ учитывается.")):"")+
    group("Связь с переносом","curve",num("scatter","N рассеяния",N)+num("charge","Заряд / q")+num("sigma","Сечение σᵣ",sig)+num("thvel","Тепловая v","см/с")+hint("При Nₜ = N рассеяния локальная подвижность уменьшается вдвое. Знак заряда определяет направление сдвига порога."))+
    group("Исходные ловушки","clock",num("trapSheet","Плотность","см⁻²")+num("capture","Захват σ",sig)+num("emit","Эмиссия τ","пс")+num("trapSign","Заряд / q")+hint("Заполнение изменяет потенциал затвора во время импульса. Центры этого раздела не добавляются к остаточным."));
  }
@@ -150,7 +161,7 @@ function init(){
  $("device").innerHTML=opts(Object.fromEntries(Object.entries(L.devices).map(([k,v])=>[k,v.label])),"igbt");
  $("example").innerHTML='<option disabled value="">Свой набор параметров</option>'+opts(examples,example);
  $("device").onchange=e=>openParams(L.preset(e.target.value),e.target.value);
- $("example").onchange=e=>{if(e.target.value==="power"){side="device";labMode="profile";tab="lab"}openParams(L.preset(e.target.value),e.target.value)};
+ $("example").onchange=e=>{if(["mos1550","mosInterface","mosVolume"].includes(e.target.value)){side="device";tab="silicon";siliconMode="mos"}if(e.target.value==="buried"){side="laser";tab="map"}if(e.target.value==="power"){side="device";labMode="profile";tab="lab"}openParams(L.preset(e.target.value),e.target.value)};
  $("reset").onclick=()=>openParams(L.preset(example||draft.type),example||draft.type);
  document.querySelector(".sectionhead").insertAdjacentHTML("afterbegin",'<button type="button" class="link" id="mobileparam">'+icon("sliders")+'Параметры</button>');
  $("mobileparam").onclick=()=>document.querySelector("aside").classList.toggle("folded");
@@ -167,7 +178,7 @@ function init(){
    if(v.tagName!=="SELECT")return;
    const k=v.dataset.param,u=v.dataset.unit;
    if(u){unitMode[u]=v.value;fields();return}
-   if(k){if(k==="solver"&&v.value==="classic"&&draft.damage==="addedRate")draft.damage="off";draft[k]=k==="quality"?+v.value:v.value;fields();changed()}
+   if(k){if(k==="shape"&&v.value!=="gauss")draft.propagation="rays";if(k==="solver"&&v.value==="classic"&&draft.damage==="addedRate")draft.damage="off";draft[k]=k==="quality"?+v.value:v.value;fields();changed()}
  };
  $("fields").onclick=e=>{
    if(e.target.id==="profile"||e.target.id==="fit"){filePurpose=e.target.id;$("csvFile").click()}
@@ -182,7 +193,7 @@ function init(){
   draw();
  };
  $("save").onclick=()=>{
-  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.1",params:draft},null,2),"application/json")}
+  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.2",params:draft},null,2),"application/json")}
   catch(e){fail(e)}
  };
  $("download").onclick=()=>{if(current)downloadSheet(exportRows(),tab)};

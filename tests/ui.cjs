@@ -1,7 +1,7 @@
 "use strict";
 const {chromium}=require("playwright"),assert=require("node:assert/strict"),path=require("node:path"),{pathToFileURL}=require("node:url"),fs=require("node:fs");
 process.chdir(path.join(__dirname,".."));
-const tmp=process.env.MOS_SHOTS||"../.work/v21";
+const tmp=process.env.MOS_SHOTS||".build/shots";
 fs.mkdirSync(tmp,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({channel:process.env.CHANNEL||"msedge",headless:true});
@@ -18,7 +18,7 @@ fs.mkdirSync(tmp,{recursive:true});
  const shot=async n=>{await page.evaluate(()=>$("toast").textContent="");await page.screenshot({path:tmp+"/"+n+".png"})};
  const select=async ex=>{await page.selectOption("#example",ex);await wait()};
  await page.goto(pathToFileURL(path.resolve("MOS-Studio-2.html")).href);
- await wait();await shot("main");console.log("startup",await page.locator("#metrics").innerText());
+ await wait();await select("buried");await side("laser");await tab("map");await shot("main");console.log("startup",await page.locator("#metrics").innerText());
  for(let k of ["beam","response","iv","material","series","test"]){await tab(k);await shot(k)}
  await click("#gridTest");await wait();await click("#mcTest");await wait();
  await page.locator("#mcPlot").scrollIntoViewIfNeeded({timeout:3000});await shot("checks");
