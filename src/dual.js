@@ -12,12 +12,13 @@ function pairAxis(r){
 }
 function dualPanel(r){
  const {p,b,pair:d,electrical:e}=r,s=X.summary(r),{A,B}=b.pair;
- const labels={pulses:"Импульсы",effect:"Глубина и ВАХ",balance:"Баланс",front:"Фронт и фазы",split:"Подавление",evidence:"Wang 2025"};
+ const labels={pulses:"Импульсы",effect:"Глубина и ВАХ",balance:"Баланс",front:"Фронт и фазы",...(r.motion?{motion:"Аморфизация",probe:"Зонд E±"}:{}),split:"Подавление",evidence:"Wang 2025"};
+ if(!labels[pairMode])pairMode="pulses";
  const bar='<div class="labbar"><div class="seg">'+Object.entries(labels).map(([k,t])=>'<button class="'+(k===pairMode?"active":"")+'" data-dual="'+k+'">'+t+'</button>').join("")+'</div>'+btn("goPairSeries","Серия по задержке")+btn("goPairMap","Карта","primary")+'</div>';
  const make=body=>{
     panel(bar+body);
     document.querySelectorAll("[data-dual]").forEach(b=>b.onclick=()=>{pairMode=b.dataset.dual;draw();$("main").scrollTop=0});
-    $("goPairSeries").onclick=()=>{view.seriesKey="delayB";view.settings=null;view.bSettings=null;view.second="";scan=null;view.y=r.fusion?"volume_um3":p.damage==="off"?"BA_pJ":"zNt_um";tab="series";draw();$("main").scrollTop=0};
+    $("goPairSeries").onclick=()=>{view.seriesKey="delayB";view.settings=r.motion?[-10,10,11,false,p.quality]:null;view.bSettings=null;view.second="";scan=null;view.y=r.motion?"aFormal_um3":r.fusion?"volume_um3":p.damage==="off"?"BA_pJ":"zNt_um";tab="series";draw();$("main").scrollTop=0};
     $("goPairMap").onclick=()=>{view.map=r.peaks.Nt.peak?"Nt":"doseB";view.r=r.peaks[view.map].r||0;view.z=r.peaks[view.map].z??p.probeZ;tab="map";draw();$("main").scrollTop=0};
  };
  const mk=(a,b,c,d)=>metrics([["wave",...a],["layers",...b],["curve",...c],["chip",...d]]);
@@ -65,6 +66,42 @@ function dualPanel(r){
    plot("pairN",axis,"z_um",[graph("Nt_cm3","A+B"),graph("gate_cm3","Под затвором","violet",null,"4 3"),...(comparison.length?[graph("onlyA_cm3","A","blue"),graph("onlyB_cm3","B","orange")]:[])],{x:"z, мкм",y:"ΔNₜ, см⁻³",height:230});
    plot("pairIV",curves,"x",[...(!change?[graph("before","До","gray",null,"4 4")]:[]),graph(change?"delta":"after","A+B"),
      ...comparison.map((c,i)=>graph(change?"delta":"after",i?"B":"A",i?"orange":"blue",c[key],"4 3"))],{x:key==="out"?"VDS, В":"VGS, В",y:change?"ΔI, мА":"I, мА",height:230});
+ }else if(pairMode==="motion"){
+   const m=r.motion,end=r.signal.at(-1),q=r.peaks.amorphous;
+   mk(["a-Si · после проверок",s.aResidual_um3,"мкм³"],["Пик расплава",s.volume_um3,"мкм³"],["Пик Uₑ",s.hotPeak_J_cm3,"Дж/см³"],["Глубина пика a-Si",q.z,"мкм"]);
+   const time=r.signal.map(v=>({t_ps:v.t,liquid_um3:v.volume_um3,aFormal_um3:v.amorphous_um3,unknown_um3:v.unresolved_um3,hot_nJ:v.hot,Tmax_K:v.Tmax,overLimit:+(s.tLimit_ps!=null&&v.t>=s.tLimit_ps)}));
+   const center=X.axial(r,0).map(v=>({z_um:v.z,a:v.amorphous,f:v.liquid,c:v.crystal,u:v.undecided,ever:v.melt,hot_J_cm3:v.hotPeak,Q_J_cm3:v.fluxHeat}));
+   view.beam=time;
+   const caveat=s.aResidual_um3==null?'<div class="statusLine alert">Остаточный объём не определён. Кривые и баланс фаз ниже формальны. '+(s.tLimit_ps!=null?'Предел свойств превышен при '+fmt(s.tLimit_ps,4)+' пс.':r.status===3?'Проверьте предупреждения расчёта.':'Проверьте остаток жидкости и неизвестную долю.')+'</div>':"";
+   make(caveat+twin(chart("phaseLife","Плавление и закалка",btn("saveLife","Ход · CSV"),"Объём a-Si в конце окна зависит от скорости фронта и последующего роста кристалла."),
+     chart("phaseDepth","Фазы на оси",btn("saveDepth","Ось · CSV"),"В каждой ячейке сопоставлены максимальная доля жидкости и доля a-Si в конце наблюдения."))+
+     twin(card("Баланс a-Si",rows([["Образовалось",m.formed,"мкм³"],["Повторно расплавлено",m.remelt,"мкм³"],["Эпитаксиальный рост",m.annealed,"мкм³"],["Итог формулы",s.aFormal_um3,"мкм³"],["Без классификации",end.unresolved_um3,"мкм³"],["Невязка",m.phaseError]]),summaryLink),
+       card("Границы интерпретации",rows([["Переход vс",p.vCrit,"м/с"],["Перенос энергии",p.hotD,"см²/с"],["Время обмена",p.ep,"пс"]])+note("Один цикл. Доля a-Si не задаёт видимость записи, плотность ловушек и сдвиг порога МОП. Оптические пороги вкладки «Подавление» здесь не используются.")+'<div class="yactions">'+btn("freezeExample","Цикл Si")+btn("wangExample","Опыт Wang")+'</div>',btn("amap","Карта a-Si"))));
+   plot("phaseLife",time,"t_ps",[graph("liquid_um3","Жидкость","orange"),graph("aFormal_um3","a-Si")],{x:"t, пс",y:"мкм³",height:235});
+   const z=q.z??p.focus;
+   plot("phaseDepth",center,"z_um",[graph("ever","Было жидким","orange"),graph("a","a-Si")],{x:"z, мкм",y:"Доля",height:235,min:Math.max(0,z-5),max:Math.min(p.depth,z+5)});
+   $("saveLife").onclick=()=>downloadSheet(time,"kinetic-time");
+   $("saveDepth").onclick=()=>downloadSheet(center,"kinetic-depth");
+   $("amap").onclick=()=>{view.map="amorphous";view.r=q.r??0;view.z=z;tab="map";draw();$("main").scrollTop=0};
+   $("freezeExample").onclick=()=>{side="laser";openParams(L.preset("fastFreeze"),"fastFreeze")};
+   $("wangExample").onclick=()=>{side="laser";openParams(L.preset("wangMotion"),"wangMotion")};
+ }else if(pairMode==="probe"){
+   const u=r.em;
+   mk(["Отражено",u?100*u.R:null,"%"],["Прошло",u?100*u.T:null,"%"],["Работа поля",u?100*u.work:null,"%"],["Невязка",u?.residual??null]);
+   if(!u){
+     make(card("Зонд вне окна",note("Проверьте координаты z, r и время пика зонда. Продлите наблюдение до выхода поля.")));
+     return;
+   }
+   const fields=u.trace.map(v=>({...v,time_fs:1e3*(v.t_ps-u.center)}));
+   view.beam=fields;
+   const mid=1000*((u.centroid??u.center)-u.center);
+   make(condition+twin(chart("probeIn","Входной порт",btn("waveSave","Поля · CSV"),"Падающее и отражённое поля нормированы на пик падающей волны."),
+     chart("probeEcho","Возвращение волны",badge("E⁻","subtle"),"Фрагмент длиной 40 фс вокруг центра энергии отражения. Время от пика входного зонда."))+
+     twin(card("Зонд Максвелла — Друде",rows([["Левая граница",u.left,"мкм"],["Правая граница",u.right,"мкм"],["Радиус",p.probeR,"мкм"],["Пик зонда",u.center,"пс"],["Шаг по z",u.dx_nm,"нм"],["Шаг времени",u.dt_fs,"фс"]]),summaryLink),
+       card("Энергия зонда",rows([["Остаток поля",u.stored],["R + T + W + остаток",u.R+u.T+u.work+u.stored],["Центр отражения",u.centroid==null?null:mid,"фс"]])+note("Слабый зонд 80 фс проходит через меняющийся профиль накачки без обратного действия. Работа поля включает энергию тока. Отражение накачки показано во вкладке «Фронт и фазы».")+(s.probeOverLimit?note("Профиль выходит за температурную границу модели."):""))));
+   plot("probeIn",fields,"time_fs",[graph("incident","E⁺","gray"),graph("reflected","E⁻","orange")],{x:"Δt, фс",y:"E / E₀",min:-130,max:Math.max(140,mid+100),height:235});
+   plot("probeEcho",fields,"time_fs",[graph("reflected","E⁻","orange")],{x:"Δt, фс",y:"E / E₀",min:mid-20,max:mid+20,height:235});
+   $("waveSave").onclick=()=>downloadSheet(fields,"probe-fields");
  }else if(pairMode==="front"){
    const h=r.fusion,v=r.signal,back=d.reflected*1e12;
    mk(["Отражено внутри",back,"пДж"],["Поглощено",r.absorbed*1e9,"нДж"],["Макс. расплав",h?100*s.meltMax:null,"%"],["Пик объёма",s.volume_um3??null,"мкм³"]);

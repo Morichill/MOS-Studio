@@ -1,11 +1,13 @@
 "use strict";
 const L=Laser,D=Device,X=Experiment;
-const examples={wangFront:"Wang 2025 · проверка провала",meltCycle:"Si · плавление и остывание",mosPair:"МОП · два фокуса A + B",wangPair:"Wang 2025 · граница модели",mos1550:"МОП · КНИ, 1550 нм",mosVolume:"МОП · объём Si, 800 фс",mosInterface:"МОП · дефекты границы",power:"IGBT · 3300 В, SRH + FS",buried:"IGBT · фокус в базе, 200 фс",mos:"МОП · КНИ, 532 нм",ring:"МОП · кольцо, 10 пс",nano:"МОП · нагрев, 10 нс",sheet:"МОП · заданный слой",gan:"GaN · УФ, 355 нм",tpa:"GaN · два фотона, 600 нм",gaas:"GaAs · ближний ИК, 800 нм",pulseTrain:"GaAs · 20 импульсов",igbt:"IGBT · без новых центров"};
+const examples={fastFreeze:"Si · аморфизация и зонд",wangMotion:"Wang 2025 · кинетика Si",wangFront:"Wang 2025 · проверка провала",meltCycle:"Si · плавление и остывание",mosPair:"МОП · два фокуса A + B",wangPair:"Wang 2025 · граница модели",mos1550:"МОП · КНИ, 1550 нм",mosVolume:"МОП · объём Si, 800 фс",mosInterface:"МОП · дефекты границы",power:"IGBT · 3300 В, SRH + FS",buried:"IGBT · фокус в базе, 200 фс",mos:"МОП · КНИ, 532 нм",ring:"МОП · кольцо, 10 пс",nano:"МОП · нагрев, 10 нс",sheet:"МОП · заданный слой",gan:"GaN · УФ, 355 нм",tpa:"GaN · два фотона, 600 нм",gaas:"GaAs · ближний ИК, 800 нм",pulseTrain:"GaAs · 20 импульсов",igbt:"IGBT · без новых центров"};
 const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"Антигаусс · диск",flat:"Плоский диск",super:"Супергаусс"},pulse:{pair:"Два фокуса A + B",satellite:"Гаусс и спутник",gauss:"Гаусс",rect:"Прямоугольник",sech:"sech²",double:"Пара гауссовых"},
  input:{energy:"Энергия импульса",peak:"Пиковая мощность",average:"Средняя мощность",fluence:"Пиковый флюенс в перетяжке"},
  source:{front:"От затвора",back:"С тыла"},focusMode:{waist:"Радиус w₀",na:"Апертура NA"},stack:{soi:"Кремний на изоляторе",bulk:"Объёмный кремний"},
  recombBase:{srh:"SRH и слой",abc:"SRH, слой, B и Оже при p ≈ n"},
- frontModel:{off:"Исходная модель 2.3",reflect:"Только отражение",heat:"Фазы без отражения",coupled:"Отражение и фазы"},
+ epLaw:{fixed:"Постоянное τₑₚ",density:"Замедление τₑₚ(n)"},
+ emWave:{two:"E± и нелинейное поле",linear:"E± только в линейной оптике",forward:"Без обратной волны"},
+ frontModel:{kinetic:"Кинетика a-Si и волны",off:"Исходная модель 2.3",reflect:"Только отражение",heat:"Фазы без отражения",coupled:"Отражение и фазы"},
  meltOptics:{liquid:"С учётом расплава",solid:"Как у кристалла"},
  pairLaw:{wang:"Друде + распад по Wang",abc:"Коэффициенты A, B, C"},
  propagation:{rays:"Заданный пучок",wave:"Волна · Керр и плазма"},
@@ -41,7 +43,9 @@ function fields(reset=false){
    group("B · второй канал","sun",num("energyB","Энергия B")+num("widthB","FWHM B")+num("focusB","Фокус B",um)+num("waistB","Радиус B",um))+
    group("Общая оптика","layers",sel("source","Вход",false)+num("rep","Частота пар","МГц")+sel("shape","Профиль",false)+(p.shape==="super"?num("order","Порядок m"):"")+num("m2","Фактор M²")+sel("propagation","Распространение")+(p.propagation==="wave"?num("kerr","Керр n₂","см²/Вт",true):"")+num("trans","Пропускание","0…1")+hint("Оба фокуса отсчитываются от освещаемой поверхности. Волновой режим требует гауссовой формы, M² = 1 и λ ≥ 1200 нм."))+
    group("Плазма между пиками","bolt",sel("pairLaw","Оптика и распад")+(wang?num("gammaPair","Распад γ","см³/с")+num("ionShare","Доля на ионизацию","0…1")+hint("γ по рис. S4-1. Эта модель заменяет оптические A, B, C и σ свободных носителей. Эффективность вторичной ионизации — параметр сценария."):""))+
-   (wang?group("Фронт и фазы","layers",sel("frontModel","Расчёт в объёмном Si")+(["coupled","heat"].includes(p.frontModel)?sel("meltOptics","Оптика при плавлении"):"")+hint("1200…1600 нм, T₀ ≥ 298 К. Для плавления используется энтальпия Si по NIST вместо заданной теплоёмкости.")):"")+
+   (wang?group("Фронт и фазы","layers",sel("frontModel","Расчёт в объёмном Si")+(["coupled","heat","kinetic"].includes(p.frontModel)?sel("meltOptics","Оптика при плавлении"):"")+hint("1200…1600 нм, T₀ ≥ 298 К. Для плавления используется энтальпия Si по NIST вместо заданной теплоёмкости.")):"")+
+   (wang&&p.frontModel==="kinetic"?group("Энергия и волны","wave",sel("emWave","Поле накачки")+sel("epLaw","Обмен с решёткой")+(p.epLaw==="density"?hint("От τₑₚ до 3τₑₚ при n = 2…4·10²⁰ см⁻³. Для проверки по Swain задайте τₑₚ = 0,4 пс в расчёте."):"")+num("hotD","Перенос Dᴇ","см²/с")+num("hotV","Масштаб vᴇ","мкм/пс")+num("probeTime","Пик зонда","пс")+num("probeSpan","Длина окна",um)+hint("Зонд 80 фс. Положение z, r и время обмена τₑₚ задаются в настройках расчёта."))+
+    group("Рост и закалка","layers",num("vCrit","Скорость vс","м/с")+num("phasePower","Показатель m")+num("speLength","Длина роста",nm,true)+hint("Параметры кинетики заданы как сценарий. Изменение порогов ниже не влияет на фазовые доли.")):"")+
    group("Проверка порога","curve",num("thBare","Без A","нДж")+num("thSeed","С плазмой","нДж")+num("siteMix","Перекрытие χ","0…1",true)+hint("Только для вкладки «Подавление». Оптические пороги для B. Исходные оценки по рис. 2b Wang.")):
    group("Импульс","wave",num("lambda","Длина волны",nm)+num("width","Ширина FWHM")+
    sel("pulse","Во времени",false)+sel("shape","В пространстве",false)+(p.shape==="super"?num("order","Порядок m"):"")+(p.pulse==="double"?num("separation","Разнос","× FWHM"):"")+
@@ -174,7 +178,7 @@ function init(){
  $("device").innerHTML=opts(Object.fromEntries(Object.entries(L.devices).map(([k,v])=>[k,v.label])),"igbt");
  $("example").innerHTML='<option disabled value="">Свой набор параметров</option>'+opts(examples,example);
  $("device").onchange=e=>openParams(L.preset(e.target.value),e.target.value);
- $("example").onchange=e=>{if(["wangFront","meltCycle"].includes(e.target.value)){side="laser";tab="beam";pairMode=e.target.value==="wangFront"?"split":"front"}if(["mosPair","wangPair"].includes(e.target.value)){side="laser";tab="beam";pairMode="pulses"}if(["mos1550","mosInterface","mosVolume"].includes(e.target.value)){side="device";tab="silicon";siliconMode="mos"}if(e.target.value==="buried"){side="laser";tab="map"}if(e.target.value==="power"){side="device";labMode="profile";tab="lab"}openParams(L.preset(e.target.value),e.target.value)};
+ $("example").onchange=e=>{if(["wangMotion","fastFreeze"].includes(e.target.value)){side="laser";tab="beam";pairMode="motion"}if(["wangFront","meltCycle"].includes(e.target.value)){side="laser";tab="beam";pairMode=e.target.value==="wangFront"?"split":"front"}if(["mosPair","wangPair"].includes(e.target.value)){side="laser";tab="beam";pairMode="pulses"}if(["mos1550","mosInterface","mosVolume"].includes(e.target.value)){side="device";tab="silicon";siliconMode="mos"}if(e.target.value==="buried"){side="laser";tab="map"}if(e.target.value==="power"){side="device";labMode="profile";tab="lab"}openParams(L.preset(e.target.value),e.target.value)};
  $("reset").onclick=()=>openParams(L.preset(example||draft.type),example||draft.type);
  document.querySelector(".sectionhead").insertAdjacentHTML("afterbegin",'<button type="button" class="link" id="mobileparam">'+icon("sliders")+'Параметры</button>');
  $("mobileparam").onclick=()=>document.querySelector("aside").classList.toggle("folded");
@@ -210,7 +214,7 @@ function init(){
   draw();
  };
  $("save").onclick=()=>{
-  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.4",params:draft},null,2),"application/json")}
+  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.5",params:draft},null,2),"application/json")}
   catch(e){fail(e)}
  };
  $("download").onclick=()=>{if(current)downloadSheet(exportRows(),tab)};
@@ -225,7 +229,7 @@ function init(){
      if(v.format!=="MOS-Studio/2"||!v.params||Object.keys(v.params).some(k=>!Object.hasOwn(L.defaults,k)))throw Error("Ожидается проект MOS Studio 2.");
      const imported=L.validate({...L.defaults,...v.params});
      customData=null;
-     if(imported.pulse==="pair"){side="laser";tab="beam";pairMode="pulses"}
+     if(imported.pulse==="pair"){side="laser";tab="beam";pairMode=imported.frontModel==="kinetic"?"motion":"pulses"}
      openParams(imported);
     }else{
      const pairs=X.parsePairs(str);

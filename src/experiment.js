@@ -61,6 +61,13 @@ function warnings(r){
  if(p.damage==="yield")warn("yield","Коэффициент Y требует независимых данных по активным центрам. Вероятность структурного изменения по микроскопии не задаёт Y.");
  if(b.alpha>0&&b.ev<b.m.gap)warn("tail","При подзонном однофотонном поглощении энергия пары ограничена энергией одного фотона для обоих каналов. Проверьте долю паразитного поглощения.",2);
  if(r.pair&&p.frontModel!=="off")warn("front","Оптический профиль заморожен на шаге. Плоские слои не учитывают поперечное рассеяние обратной волны. Пороговая оценка выделена в отдельный опыт.",2);
+ if(r.motion){
+   if(p.epLaw==="density")warn("ep-range","Время обмена растёт от τₑₚ до 3τₑₚ в пределах 2…4·10²⁰ см⁻³. Вне интервала значение ограничено. Зависимость проверяется как гипотеза для объёмного Si.");
+   warn("kinetics","Оценка a-Si зависит от кинетики фронта и времени охлаждения. Это отдельный структурный расчёт. В Nₜ и ВАХ доля a-Si автоматически не переносится.",2);
+   if(r.signal.at(-1).liquidPeak>1e-6)warn("unfinished","В конце окна есть расплав. Увеличьте время наблюдения.",2);
+   if(r.signal.at(-1).unresolved_um3>1e-12)warn("unresolved","Часть затвердевшего вещества осталась без классификации из-за нулевого градиента.",2);
+   if(!r.em)warn("probe-window","Зонд вне образца или вне окна наблюдения. Проверьте r, z, время и длительность наблюдения.",2);
+ }
  if(r.fusion&&r.fusion.limitTime!==null)warn("hot-limit","Достигнут предел жидкой фазы (3505 К). Испарение, кавитация и движение вещества не решены. Числа после этого момента — диагностика.",3);
  else if(r.fusion&&r.fusion.maxVolume>0)warn("fusion","Достигнуто плавление. Доля затвердевшего вещества не даёт долю аморфной фазы или число ловушек. Электрический отклик требует калибровки.",2);
  else if(peaks.tMax.peak+p.T0>=b.m.warn)warn("phase",b.key==="gan"?"Температура вышла за выбранную область модели GaN. Декомпозиция не рассчитывается.":"Температура достигла области плавления. Фазовый переход и абляция не описаны. Результаты после нагрева недостоверны.",3);
@@ -153,6 +160,15 @@ function summary(r){
     hPeak_J_cm3:k.enthalpy?.peak??null,zH_um:k.enthalpy?.z??null,
     meltMax:k.melt?.peak??null,meltEnd:k.liquid?.peak??null,volume_um3:f?.maxVolume??null,
     tMelt_ps:f?.meltStart??null,tLimit_ps:f?.limitTime??null,liquidTime_ps:k.liquidTime?.peak??null});
+ }
+ if(r.motion){
+   const u=r.signal.at(-1),m=r.motion,w=r.em,ready=r.status<3&&u.liquidPeak<=1e-6&&u.unresolved_um3<=1e-12;
+   Object.assign(s,{emWave:p.emWave,epLaw:p.epLaw,hotD_cm2s:p.hotD,hotV_um_ps:p.hotV,ep_ps:p.ep,vCrit_ms:p.vCrit,phasePower:p.phasePower,speLength_nm:p.speLength,
+     aFormal_um3:u.amorphous_um3,aResidual_um3:ready?u.amorphous_um3:null,aPeak_um3:m.peakA,
+     aMade_um3:m.formed,aSPE_um3:m.annealed,aRemelt_um3:m.remelt,unclassified_um3:u.unresolved_um3,
+     zAformal_um:k.amorphous.z,phaseError:check.structure,hotPeak_J_cm3:k.hotPeak.peak,backRatio:k.backWave?.peak??null,
+     probeTime_ps:p.probeTime,probeR_formal:w?.R??null,probeT_formal:w?.T??null,probeWork:w?.work??null,
+     probeStored:w?.stored??null,probeError:w?.residual??null,probeOverLimit:w?+(r.fusion.limitTime!==null&&w.end>=r.fusion.limitTime):null});
  }
  return s;
 }
@@ -286,6 +302,7 @@ function plan(p,key,start,stop,n,log=false,quality=p.quality){
  const valid=["energy","width","focus","waist","lambda","na","manualZ","manualN","pulses","Us","tau","mu","vg","tox","barrier","ns","charge","sigma","offset","alpha","beta","quality","trans","peakPower","avgPower"];
  if(p.pulse==="pair"){
    valid.push("energyB","widthB","delayB","focusB","waistB","focusDelta");
+   if(p.frontModel==="kinetic")valid.push("hotD","hotV","ep","vCrit","phasePower","speLength","probeTime","probeSpan");
    if(p.pairLaw==="wang")valid.push("gammaPair","ionShare");
    if(["avgPower","peakPower"].includes(key))throw Error("Энергии пары задаются по отдельности.");
  }

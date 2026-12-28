@@ -83,7 +83,7 @@ function interfaceR(n,k,n2,k2,x,y){
 const flux=(n,k,x,y)=>n*(1-x*x-y*y)+2*k*y;
 // Recurse towards the incident side and replace the Beer term by the ratio of
 // net Poynting fluxes. The entry reflectance must be removed exactly once.
-function column(first,last,stride,j0,dz,n0,k0,n,k,att){
+function column(first,last,stride,j0,dz,n0,k0,n,k,att,moments){
  let nr=n0,ni=0,x=0,y=0;
  for(let i=last;i>=first;i--){
    const j=i*stride+j0,w=n[j],s=k[j],d=dz[i];
@@ -93,6 +93,10 @@ function column(first,last,stride,j0,dz,n0,k0,n,k,att){
    const p=flux(w,s,x,y),q=flux(w,s,xr,xi);
    if(!(p>0&&q>0))throw Error("Не удалось вычислить поток энергии в слое.");
    att[j]=Math.max(0,(tau+Math.log(p/q))/d);
+   if(moments){
+     const [a,b,r]=root.Kinetics.standing(n0,w,s,tau,angle,xr,xi);
+     moments.kerr[j]=a;moments.tpa[j]=b;moments.ratio[j]=r;
+   }
    nr=w;ni=s;
  }
  const [rx,ry]=interfaceR(n0,0,nr,ni,x,y);
@@ -102,11 +106,14 @@ function scatter(p,b,g){
  const k0=2*pi/(p.lambda*1e-9),omega=k0*L.c,ratio=3e14/omega;
  const drude=L.q**2/(L.e0*.18*9.1093837e-31*(omega**2+9e28));
  const n=vec(g.k),k=vec(g.k),att=vec(g.k),R=vec(g.k),share=vec(g.k);
- const reflecting=["reflect","coupled"].includes(p.frontModel);
+ const active=p.frontModel==="kinetic";
+ const reflecting=["reflect","coupled"].includes(p.frontModel)||(active&&p.emWave!=="forward");
+ const moments=active&&p.emWave==="two"?{kerr:vec(g.k),tpa:vec(g.k),ratio:vec(g.k)}:null;
  const liquidOptics=p.meltOptics==="liquid";
  const enz=b.n*b.n/drude;
  function update(density,liquid){
    R.fill(0);
+   if(moments){moments.kerr.fill(1);moments.tpa.fill(1);moments.ratio.fill(0)}
    for(let j=0;j<g.nr;j++){
      let first=g.nz,last=-1;
      for(let i=0;i<g.nz;i++){
@@ -117,10 +124,10 @@ function scatter(p,b,g){
        k[a]=im/(2*n[a]);att[a]=2*k0*k[a];share[a]=im>0?free/im:0;
        if(reflecting&&(s>1e-4*b.n*b.n||f>1e-5)){first=Math.min(i,first);last=i}
      }
-     if(first<=last)R[first*g.nr+j]=column(first,last,g.nr,j,g.dz,b.n,k0,n,k,att);
+     if(first<=last)R[first*g.nr+j]=column(first,last,g.nr,j,g.dz,b.n,k0,n,k,att,moments);
    }
  }
- return {n,k,att,R,share,update,enz};
+ return {n,k,att,R,share,update,enz,moments};
 }
 // Independent limiting model of two spatially distinct sites. The time
 // dependence comes only from the normalized integral of two Gaussian pulses.

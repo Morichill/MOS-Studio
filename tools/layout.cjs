@@ -83,7 +83,7 @@ code{font:9.6pt Consolas;color:#006756}
 .books{font-size:11.15pt;line-height:1.29;margin:0;list-style:none;padding:0}
 .books li{position:relative;padding-left:9mm;margin-bottom:2.55mm}
 .books b{position:absolute;left:0;color:#006a65}
-.toc a{display:flex;align-items:end;gap:4mm;justify-content:space-between;font:11.3pt/1.4 "Segoe UI";margin:1.4mm 0;color:#1b4457}
+.toc a{display:flex;align-items:end;gap:4mm;justify-content:space-between;font:11.3pt/1.36 "Segoe UI";margin:.95mm 0;color:#1b4457}
 .toc i{border-bottom:1px dotted #9ab0bb;flex:1;margin-bottom:4px}
 .toc b{color:#057569;font-weight:600}
 .rub{font:9pt "Segoe UI";letter-spacing:1pt;color:#04746a;text-transform:uppercase;margin-bottom:2.3mm}
@@ -91,7 +91,7 @@ code{font:9.6pt Consolas;color:#006756}
 `;
 function publish(name,title,head,tail,css=""){
  const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>'+title+'</title><style>'+style+css+'</style></head><body>'+
- pages.map(({section,content},i)=>'<article id="p'+(i+1)+'"><header><b>'+head+'</b><span>'+section+'</span></header><main>'+content+'</main><footer><span>MOS Studio 2.4 &nbsp; / &nbsp; '+tail+'</span><b>'+(i+1)+' &nbsp; / &nbsp; '+pages.length+'</b></footer></article>').join("\n")+'</body></html>';
+ pages.map(({section,content},i)=>'<article id="p'+(i+1)+'"><header><b>'+head+'</b><span>'+section+'</span></header><main>'+content+'</main><footer><span>MOS Studio 2.5 &nbsp; / &nbsp; '+tail+'</span><b>'+(i+1)+' &nbsp; / &nbsp; '+pages.length+'</b></footer></article>').join("\n")+'</body></html>';
  fs.writeFileSync("docs/"+name+".html",html);
 }
 const box=(s,warning=false)=>'<div class="note'+(warning?' warn':'')+'">'+s+'</div>';

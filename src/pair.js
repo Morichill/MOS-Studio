@@ -37,7 +37,7 @@ function timeline(p,b){
  for(const [t,h] of [[0,p.width],[p.delayB,p.widthB]]){
    for(let i=1-num;i<num;i++)times.add(t+2.8*h*i/num);
    // Resolve relaxation even in the dark interval of a widely separated pair.
-   for(let d=Math.min(h/22,p.ep/6,.14)/scale;t+d<end;d*=1+.17/scale)times.add(t+d);
+   for(let d=Math.min(h/22,p.ep/6,.14)/scale;t+d<end;d*=1+(p.frontModel==="kinetic"?.085:.17)/scale)times.add(t+d);
  }
  const ts=[...times].sort((a,b)=>a-b).filter((t,i,u)=>!i||t-u[i-1]>1e-10);
  function normalized(t,h,energy){
@@ -100,7 +100,7 @@ function make(p,b,g,time){
    injected:0,out:0,loss:0,back:0,returned:0
  });
  const A=path(p,b),B=path(pb,bb);
- const state={liquidAbs:0,energyA,energyB,fromA,fromB,impactPairs:0,crossTPA:0,plasmaAbs:0,writeOnSeed:0,seedOnWrite:0};
+ const state={backWave:p.frontModel==="kinetic"?vec(g.k):null,liquidAbs:0,energyA,energyB,fromA,fromB,impactPairs:0,crossTPA:0,plasmaAbs:0,writeOnSeed:0,seedOnWrite:0};
  const phase={kerr:0,drude:0,wave:A.wave?{edgeFraction:0,maxPhaseStep:0,peakTransmission:0}:null};
  function start(u,power,dt){
    u.injected+=power*dt;
@@ -143,9 +143,11 @@ function make(p,b,g,time){
          const dn=front?front.n[idx]-b.n:optical?optical.index:-linearDrude*nc;
          const fc=front?front.att[idx]:optical?optical.alpha:p.fca*1e-4*nc;
          const alpha=si*(b.alpha+p.parasitic*100+fc);
-         const [exit,lin,tpa]=L.attenuation(I,alpha,si*b.beta*(liquid&&p.meltOptics==="liquid"?1-liquid[idx]:1),dz);
-         const angle=si*k0*dz*(p.kerr*1e-4*(I+exit)*.5+dn);
-         if(!j&&si){kerr+=k0*dz*p.kerr*1e-4*I;index+=k0*dz*Math.abs(dn)}
+         const moments=front?.moments;
+         if(moments&&raw>1e-10)state.backWave[idx]=Math.max(state.backWave[idx],moments.ratio[idx]);
+         const [exit,lin,tpa]=L.attenuation(I,alpha,si*b.beta*(moments?.tpa[idx]??1)*(liquid&&p.meltOptics==="liquid"?1-liquid[idx]:1),dz);
+         const angle=si*k0*dz*(p.kerr*1e-4*(moments?.kerr[idx]??1)*(I+exit)*.5+dn);
+         if(!j&&si){kerr+=k0*dz*p.kerr*1e-4*(moments?.kerr[idx]??1)*I;index+=k0*dz*Math.abs(dn)}
          const oa=ra*exit*area,ob=rb*exit*area;
          A.exit[ia]+=oa;B.exit[ib]+=ob;
          A.phase[ia]+=oa*angle;B.phase[ib]+=ob*angle;

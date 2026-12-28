@@ -12,7 +12,7 @@ function verify(a,b,key){
    assert.ok(Number.isFinite(b)&&Math.abs(a-b)<=1e-10+1e-6*Math.abs(a),key+" changed: "+a+" => "+b);
  }else assert.equal(b,a,key);
 }
-for (const file of ["data/rev22.json","data/rev23.json","data/rev24.json"]) {
+for (const file of ["data/rev22.json","data/rev23.json","data/rev24.json","data/rev25.json"]) {
   const expected=JSON.parse(execFileSync("git",["show","HEAD:"+file],{encoding:"utf8",maxBuffer:8000000}));
   const actual=JSON.parse(fs.readFileSync(file,"utf8"));
   verify(expected,actual,file);

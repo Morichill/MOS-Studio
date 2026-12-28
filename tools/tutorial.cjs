@@ -4,8 +4,8 @@ const pic=(name,s,cl="")=>'<figure class="shot '+cl+'"><img src="figures/'+name+
 const steps=(...a)=>'<ol class="steps">'+a.map(v=>'<li>'+v+'</li>').join("")+'</ol>';
 const check=s=>box("<b>Контрольный результат.</b> "+s);
 page("Быстрый старт",`
-<div class="rub"><a href="#p14">IGBT 3300 В · с. 14–19</a> &nbsp; · &nbsp; <a href="#p20">МОП · с. 20–25</a> &nbsp; · &nbsp; <a href='#p26'>Пара · с. 26–29</a> &nbsp; · &nbsp; <a href='#p30'>Плавление · с. 30–32</a></div>
-<h1>MOS Studio 2.4</h1>
+<div class="rub"><a href="#p14">IGBT 3300 В · с. 14–19</a> &nbsp; · &nbsp; <a href="#p20">МОП · с. 20–25</a> &nbsp; · &nbsp; <a href='#p26'>Пара · с. 26–29</a> &nbsp; · &nbsp; <a href='#p30'>Фазы · 30</a> &nbsp; · &nbsp; <a href='#p33'>a-Si · 33</a></div>
+<h1>MOS Studio 2.5</h1>
 <p class="subtitle">Лазерный импульс, фотоотклик и локальные дефекты</p>
 ${steps("Установите MSI или откройте <b>MOS-Studio-2.html</b> из распакованного архива в Edge или Chrome. Для работы с МОП начните с <a href='#p20'>с. 20</a>.",
 "При первом запуске выбран МОП на КНИ. Для опыта на рисунке откройте пример <b>IGBT · фокус в базе, 200 фс</b>.",
@@ -147,6 +147,7 @@ require("./lesson21.cjs")({pic,steps,check});
 require("./lesson22.cjs")({pic,steps,check});
 require("./lesson23.cjs")({pic,steps,check});
 require("./lesson24.cjs")({pic,steps,check});
+require("./lesson25.cjs")({pic,steps,check});
 publish("Tutorial","MOS Studio 2. Руководство по численному эксперименту","Руководство пользователя","Практикум",`
 main{font:11.2pt/1.39 "Segoe UI",Arial,sans-serif}
 h1,h2,h3{font-family:"Segoe UI";font-weight:640;letter-spacing:-.4px}
