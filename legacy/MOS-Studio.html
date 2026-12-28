@@ -1,0 +1,941 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOS Studio · Лазерный отклик</title>
+<style>*{box-sizing:border-box}
+:root{--ink:#172e42;--dim:#586e81;--border:#dce4ec;--line:#e6ecf2;--teal:#007e72;--blue:#316bc8;--orange:#c16a16;--paper:#f3f6f9;--pale:#e7f6f1;--mono:"Cascadia Mono",Consolas,monospace;font:14px/1.48 "Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper)}
+body,h1,h2,h3,p{margin:0}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button,select,.field{border:1px solid #d5dfe8;background:white;border-radius:7px;min-height:34px;transition:background .12s,border-color .12s}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:6px 12px;font-size:13px;font-weight:550;white-space:nowrap}button:hover{background:#f2f7fa;border-color:#a8becc}button:active{background:#e5efef}
+button:focus-visible,select:focus-visible,.field:focus-within,input:focus-visible,summary:focus-visible{outline:2px solid #0da996;outline-offset:1px}
+button:disabled{opacity:.55;cursor:default}
+h1{font-size:clamp(21px,1.8vw,28px);line-height:1.25;font-weight:650;letter-spacing:-.7px}h2{font-size:16px;letter-spacing:-.25px;font-weight:640}h3{font-size:14px}
+svg{display:block}.ic{height:17px;width:17px;flex-shrink:0}button.square{padding:5px;width:34px}
+header,.brand,.tools,.heading,nav,.actions,.sectionhead,.cardhead,.dhead,.row,.legend,footer,.flex{display:flex;align-items:center}
+header{height:63px;background:white;border-bottom:1px solid var(--border);padding:0 24px;gap:22px}
+.brand{font-size:21px;font-weight:720;letter-spacing:-.75px;flex-shrink:0}.brand svg{height:35px;margin-right:10px}.brand b{font-weight:550;margin-left:5px;color:var(--teal)}
+.subject{border-left:1px solid var(--border);padding:3px 0 3px 21px;color:var(--dim);font-size:14px}
+.tools,.actions,.flex{gap:8px;flex-wrap:wrap}.tools{margin-left:auto}.tools button{border-color:transparent}.tools .square{border-color:var(--border);border-radius:50%;margin-left:7px}
+#workspace{display:grid;grid-template-columns:clamp(276px,21vw,322px) minmax(0,1fr);height:calc(100dvh - 63px)}
+aside{background:white;border-right:1px solid var(--border);min-height:0}form{height:100%;display:flex;flex-direction:column}
+.inputs,main{overflow:auto;scrollbar-width:thin;scrollbar-color:#cad6df transparent}
+.inputs{padding:14px 20px;flex:1}
+.sectionhead,.heading,.cardhead,.row,.dhead,footer{justify-content:space-between;gap:10px}
+.sectionhead{margin-bottom:7px}.sectionhead h2{font-size:18px}
+select{max-width:100%;padding:5px 8px;font-size:13px}#example{width:100%;background:#f6f9fb;font-weight:550;height:37px;margin-bottom:16px}
+.link{border:0;color:var(--teal);background:transparent;padding:4px;min-height:26px;font-size:12px}
+.link .ic{width:14px}details{border-top:1px solid var(--line);padding:0}
+summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:14px 0;font-weight:620;font-size:14px}
+summary .ic{color:var(--teal)}summary::-webkit-details-marker{display:none}
+summary:after{content:'';margin-left:auto;width:6px;height:6px;transform:rotate(45deg);border:solid var(--dim);border-width:0 1.5px 1.5px 0;margin-right:4px}details[open] summary:after{transform:rotate(225deg)}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 10px;padding-bottom:16px}
+label,.label{display:block;color:var(--dim);font-size:12px;font-weight:500;min-width:0}.field{display:flex;align-items:center;gap:3px;margin-top:4px;padding:0 8px;min-width:0;height:35px}
+.field input{min-width:0;width:100%;font-size:14px;color:var(--ink);border:0;outline:none!important;font-variant-numeric:tabular-nums;padding:0;background:transparent;font-weight:550}
+.field span{font-size:11px;color:#607688;white-space:nowrap}.field.invalid{border-color:#ce634e}
+.wide{grid-column:1/-1}.fields select{display:block;width:100%;margin-top:5px}.seg{display:flex;gap:2px;padding:3px;border-radius:7px;background:#edf2f6}
+.seg button{border:0;min-height:27px;font-size:12px;padding:3px 9px;background:transparent;color:var(--dim);flex:1;border-radius:5px}.seg button.active{background:white;box-shadow:0 1px 3px #1a384328;color:var(--ink)}
+.seg button:hover{color:var(--teal)}
+#fields .seg button{padding:3px}input[type=checkbox],input[type=range]{accent-color:var(--teal)}
+.checklabel{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+.runbox{padding:15px 20px;border-top:1px solid var(--border)}
+.primary{background:var(--teal);color:white;border-color:transparent}.primary:hover{background:#006c61;border-color:transparent}
+.runbox button{width:100%;font-size:15px;height:43px}.runbox kbd{font:11px var(--mono);color:#e1fff9;border:1px solid #ffffff5c;padding:1px 5px;border-radius:4px;margin-left:9px}
+#error:not(:empty){font-size:12px;color:#9e3f28;margin-bottom:8px}
+nav{border-bottom:1px solid var(--border);gap:clamp(12px,2vw,32px);padding:0 clamp(16px,2.1vw,36px);background:white;overflow:auto;scrollbar-width:none}
+nav button{font-weight:550;font-size:14px;min-height:50px;border-radius:0;border:none;border-bottom:3px solid transparent;padding:2px 3px 0;color:var(--dim);transition:none}nav button.active{border-color:var(--teal);color:var(--teal)}
+#content{padding:20px clamp(16px,2.1vw,36px) 12px;max-width:1660px;margin:auto}
+#conditions{color:var(--dim);font-size:13px;margin-top:4px;font-variant-numeric:tabular-nums}
+.heading{margin-bottom:17px}.actions{justify-content:flex-end}.actions button.active{background:var(--pale);color:var(--teal);border-color:#9bcdc3}
+.card,#metrics{background:white;border:1px solid var(--border);border-radius:12px;box-shadow:0 1px 2px #1c344509;min-width:0}
+#metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:16px;padding:15px 0}
+.metric{padding:0 clamp(12px,1.5vw,25px);border-left:1px solid var(--line)}
+.metric:first-child{border:0}.metric small{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:500;color:var(--dim)}
+.metric small svg{color:#5d778b;width:15px}.metric b{display:block;font-size:clamp(20px,1.82vw,29px);font-weight:620;font-variant-numeric:tabular-nums;letter-spacing:-.8px;line-height:1.23;margin-top:4px}
+.metric b span{font-weight:500;color:var(--dim);font-size:14px;letter-spacing:0}
+.metric:first-child b,.metric:first-child .ic{color:var(--teal)}
+#panel,.stack{display:grid;gap:16px;min-width:0}.card{padding:16px 18px}.cardhead{flex-wrap:wrap;row-gap:6px}.cardhead+.desc{margin-top:6px}
+.twocol,.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:stretch}
+.split{grid-template-columns:minmax(0,2.2fr) minmax(265px,1fr)}
+.desc,.explain{font-size:13px;color:var(--dim)}.explain{line-height:1.6}.notice{font-size:13px;padding:10px 13px;background:#fff7e6;color:#805114;border-radius:8px;margin-bottom:12px}
+.notice.info{background:#e0f3f0;color:#11635c}.notice button{min-height:0;padding:0 4px;margin-left:6px}
+.plot{position:relative;min-width:0}.plot svg.chart{overflow:visible;touch-action:pan-y;width:100%}.legend{gap:6px 17px;flex-wrap:wrap;font-size:12px;color:#476174;margin:10px 0 4px}
+.legend span{display:inline-flex;gap:6px;align-items:center}.legend i{width:17px;border-top:2.5px solid var(--c);border-radius:1px}
+.tip{display:none;position:absolute;z-index:4;font-size:12px;pointer-events:none;color:white;background:#122d41f5;padding:9px 11px;border-radius:7px;box-shadow:0 3px 12px #16394d20;white-space:nowrap}
+.tip div{display:flex;align-items:center;gap:6px;margin-top:3px}.tip b{margin-left:auto;padding-left:9px;font-weight:600;font-variant-numeric:tabular-nums}
+.tip i{width:6px;height:6px;border-radius:50%}
+.axis{color:#50687c;font-size:11.5px}.row{padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}.row:last-child{border-bottom:none;padding-bottom:0}
+.row span{color:var(--dim)}.row strong{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.scheme{width:100%;max-height:215px;margin:6px auto 8px;display:block}
+.badge{color:var(--teal);background:var(--pale);border-radius:5px;padding:3px 7px;font-size:11px;font-weight:600}
+.timebar{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:10px;margin-top:8px;font-size:13px;color:var(--dim)}
+.timebar input{flex:1;min-width:50px}.timebar b{font-weight:600;min-width:63px;color:var(--ink);font-variant-numeric:tabular-nums;text-align:right}
+.timebar button{font-size:12px;padding:5px 9px;min-height:30px}
+.footerline{padding-top:10px;border-top:1px solid var(--line);margin-top:9px}
+footer{padding:14px 1px;font-size:11.5px;color:#637c8e;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:550;color:var(--dim);background:#f6f9fb}th:first-child,td:first-child{text-align:left}.scroll{overflow:auto;margin-top:14px}
+dialog{border:none;border-radius:14px;max-width:min(660px,94vw);padding:0;color:var(--ink);box-shadow:0 20px 70px #112c4260}dialog::backdrop{background:#13293d73}
+.dhead{border-bottom:1px solid var(--border);padding:15px 20px}#modalBody{padding:20px;line-height:1.6;overflow:auto;max-height:72vh}
+#modalBody p{margin:6px 0 15px}#modalBody h3{font-size:15px}a{color:var(--teal)}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);border-radius:9px;padding:10px 18px;background:var(--ink);color:white;box-shadow:0 3px 12px #12283a26;font-size:13px;pointer-events:none}#toast:empty{display:none}
+@media(min-width:1650px){.card{padding:20px 24px}.row{padding:10px 0}}
+@media(max-width:1170px){.split{grid-template-columns:minmax(0,1.9fr) minmax(236px,1fr)}.card{padding:14px}.metric small svg{display:none}.split,.twocol,#panel{gap:12px}.cardhead h2{font-size:15px}}
+@media(max-width:1020px){.split,.twocol{grid-template-columns:minmax(0,1fr)}.scheme{max-height:196px}.metric small{font-size:11px}.metric{padding:0 10px}.heading{flex-wrap:wrap}nav{gap:11px}nav button{font-size:13px}.subject{display:none}}
+@media(max-width:800px){header{height:54px;padding:0 12px;gap:8px}.brand{font-size:18px}.brand svg{height:30px;margin-right:6px}.tools{gap:4px}.tools button{padding:5px 7px;font-size:0;gap:0}.tools .square{margin-left:0}#workspace{display:flex;flex-direction:column;height:auto}main{overflow:visible;display:contents}nav{order:-2;padding:0 12px;gap:18px}nav .ic{display:none}aside{border-right:none;border-bottom:1px solid var(--border)}.inputs{padding:8px 14px;flex:unset;overflow:visible}.sectionhead{margin-bottom:4px}.sectionhead h2{font-size:15px}#example{margin:0 0 6px}summary{padding:9px 0;font-size:13px}.fields{grid-template-columns:repeat(2,minmax(0,1fr))}.runbox{padding:8px 14px}.runbox button{height:36px;font-size:13px}#content{padding:16px 12px;width:100%}.heading{margin-bottom:12px}#metrics{grid-template-columns:repeat(2,1fr);gap:15px 0;margin-bottom:12px}.metric:nth-child(3){border:none}.metric{padding:0 15px}.metric small{font-size:12px}.metric b{font-size:22px}.timebar{gap:6px;flex-wrap:wrap}.card{padding:12px}.timebar .slabel{display:none}kbd{display:none}.legend{gap:5px 10px}.seg button{font-size:11px}.row{font-size:12px}#toast{min-width:70vw;text-align:center}}
+@media print{body{background:white}aside,nav,header,.actions,.timebar button,button{display:none!important}#workspace,main{display:block;height:auto;overflow:visible}#content{padding:0}.card{break-inside:avoid}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand"><svg viewBox="0 0 38 38" aria-hidden="true"><rect width="38" height="38" rx="10" fill="#112d42"/><path d="M5 23H12L16 9L21 29L25 16L28 23H33" stroke="#54ebbf" stroke-linejoin="round" fill="none" stroke-width="2.7"/></svg>MOS <b>Studio</b></div>
+ <div class="subject">Лазерный отклик КНИ-МОП</div>
+ <div class="tools">
+   <button id="open" title="Открыть файл проекта JSON" data-i="folder">Открыть</button>
+   <button id="save" title="Сохранить параметры в JSON" data-i="save">Сохранить</button>
+   <button id="help" class="square" title="Справка и методика" aria-label="Справка" data-i="help"></button>
+ </div>
+</header>
+<input hidden id="upload" type="file" accept=".json">
+<input hidden id="measure" type="file" accept=".csv,.txt">
+<div id="workspace">
+<aside>
+ <form id="form">
+  <div class="inputs">
+  <div class="sectionhead"><h2>Параметры</h2><button class="link" id="reset" type="button" data-i="reset">Сбросить</button></div>
+  <select id="example" aria-label="Пример расчёта">
+    <option value="base">Базовый · 250 нм</option><option value="short">Короткий канал · 50 нм</option>
+    <option value="red">Красный свет · 650 нм</option><option value="off">Закрытый канал</option>
+    <option value="stack">Интерференция в плёнке</option><option value="slow">Медленный отвод дырок</option><option value="custom" disabled>Свой проект</option>
+  </select>
+  <div id="fields"></div>
+  </div>
+  <div class="runbox">
+   <div id="error" role="alert"></div>
+   <button type="submit" class="primary" data-i="play">Рассчитать<kbd>Ctrl ↵</kbd></button>
+  </div>
+ </form>
+</aside>
+<main>
+ <nav id="tabs" aria-label="Результаты">
+   <button data-tab="time" data-i="wave">Отклик</button>
+   <button data-tab="iv" data-i="curve">ВАХ</button>
+   <button data-tab="space" data-i="layers">Канал</button>
+   <button data-tab="light" data-i="sun">Оптика</button>
+   <button data-tab="check" data-i="check">Проверка</button>
+ </nav>
+ <div id="content">
+  <div class="heading"><div><h1 id="heading"></h1><div id="conditions"></div></div>
+  <div class="actions"><button id="pin" data-i="pin">Сравнить</button><button id="csv" data-i="download">CSV</button></div></div>
+  <div id="messages" role="status"></div>
+  <div id="metrics"></div>
+  <div id="panel"></div>
+  <footer><span>MOS Studio 1.0</span><span id="status"></span></footer>
+ </div>
+</main>
+</div>
+<dialog id="dialog"><div class="dhead"><h2 id="modalTitle"></h2><button class="square" id="close" aria-label="Закрыть" data-i="x"></button></div><div id="modalBody"></div></dialog>
+<div id="toast" role="status"></div>
+<script>// M.A. Green (2008), refractiveindex.info CC0, see Green-2008.yml
+globalThis.SI300=[[400,5.613,0.296],[410,5.33,0.227],[420,5.119,0.176],[430,4.949,0.138],[440,4.812,0.107],[450,4.691,0.086302],[460,4.587,0.071381],[470,4.497,0.062086],[480,4.419,0.055004],[490,4.35,0.049131],[500,4.294,0.044165],[510,4.241,0.039367],[520,4.193,0.036415],[530,4.151,0.033108],[540,4.112,0.030295],[550,4.077,0.027968],[560,4.045,0.025758],[570,4.015,0.024131],[580,3.988,0.022524],[590,3.963,0.021081],[600,3.94,0.019934],[610,3.918,0.018446],[620,3.898,0.017367],[630,3.879,0.016444],[640,3.861,0.015432],[650,3.844,0.014431],[660,3.828,0.013498],[670,3.813,0.012743],[680,3.798,0.011905],[690,3.784,0.011201],[700,3.772,0.010528],[710,3.759,0.010057],[720,3.748,0.0096257],[730,3.737,0.0089461],[740,3.727,0.008362],[750,3.717,0.0078185],[760,3.708,0.007197],[770,3.699,0.0067402],[780,3.691,0.0063933],[790,3.683,0.005834],[800,3.675,0.0054113],[810,3.668,0.0049955],[820,3.661,0.0046134],[830,3.654,0.0042734],[840,3.647,0.0039439],[850,3.641,0.003612],[860,3.635,0.0032781],[870,3.63,0.0029839],[880,3.624,0.0026821],[890,3.619,0.0024293],[900,3.614,0.0021701],[910,3.609,0.0019625],[920,3.604,0.0017571],[930,3.6,0.0015467],[940,3.595,0.0013689],[950,3.591,0.0011793],[960,3.587,0.0010237],[970,3.583,0.00087225],[980,3.579,0.00074866],[990,3.575,0.00062238],[1000,3.572,0.0005093],[1010,3.568,0.00041071],[1020,3.565,0.00032386],[1030,3.562,0.00024753],[1040,3.559,0.00018704],[1050,3.556,0.0001362],[1060,3.553,0.000093631],[1070,3.55,0.000068118],[1080,3.547,0.000053285],[1090,3.545,0.000040768],[1100,3.542,0.000030637]];
+
+/* MOS Studio. All equations use SI except external input, time (ps), currents (µA)
+   and event rates (per ps). N and P count EXCESS particles per cell. */
+(function(root){
+"use strict";
+if(typeof require==="function" && !root.SI300) require("./silicon.js");
+const q=1.602176634e-19, hc=6.62607015e-34*299792458, eps=8.8541878128e-12;
+const UT=1.380649e-23*300/q, ox=3.9*eps, si=11.7*eps;
+const defaults={L:250,W:1,film:50,tox:5,box:145,vg:0.48,vd:0.5,vt:0.35,
+  slope:1.35,mu:340,mup:130,vs:100,sp:300,tau:100,eta:0.85,cs:2,
+  lambda:532,power:5,width:2,pulse:"rect",trans:1,opt:"multi",feedback:true,
+  cells:32,refine:1,end:60,delay:1,vdMax:1,vgMax:1,rc:0};
+const presets={
+ base:{},
+ short:{L:50,vg:0,vd:0.5,power:50,width:1,end:40,delay:0.5,sp:500},
+ red:{lambda:650,vg:0.25,power:0.1,width:20,end:150,delay:10},
+ off:{vg:0.12,lambda:532,width:0.8,pulse:"gauss",delay:1,power:2,end:40},
+ stack:{opt:"stack",width:3,pulse:"gauss",end:65,delay:2},
+ slow:{sp:80,rc:6,end:220,delay:8}
+};
+const limits={L:[30,1500],W:[0.05,100],film:[5,300],tox:[1,30],box:[10,1000],
+ vg:[-0.5,2],vd:[0,2],vt:[-0.5,1.5],slope:[1,2.5],mu:[20,1500],mup:[10,600],vs:[40,150],
+ sp:[1,100000],tau:[0.1,10000],eta:[0,1.5],cs:[0,50],lambda:[400,1100],power:[0,100],
+ width:[0.1,200],trans:[0,1],cells:[8,160],refine:[1,8],end:[2,2000],delay:[-400,2000],
+ vdMax:[0.05,2],vgMax:[0.05,2],rc:[0,500]};
+function check(p){
+ for(const [k,[a,b]] of Object.entries(limits)) if(!Number.isFinite(p[k]) || p[k]<a || p[k]>b)throw Error(k+" ∈ ["+a+", "+b+"]");
+ if(!Number.isInteger(p.cells)||!Number.isInteger(p.refine)||!["rect","gauss"].includes(p.pulse)||
+    !["stack","multi","single"].includes(p.opt)||typeof p.feedback!=="boolean") throw Error("Проверьте параметры сетки и режимы.");
+ if(p.end<2*p.width)throw Error("Конец окна должен быть не меньше двух длительностей импульса.");
+ if(p.delay>p.end||p.delay< -2*p.width)throw Error("Задержка должна лежать в окне расчёта.");
+ return p;
+}
+const sq=x=>x*x, sum=a=>a.reduce((x,y)=>x+y,0), vec=n=>new Float64Array(n);
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1]], sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],
+ mul=(a,b)=>[a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]], norm=a=>sq(a[0])+sq(a[1]),
+ div=(a,b)=>mul(a,[b[0]/norm(b),-b[1]/norm(b)]), one=[1,0];
+const fresnel=(a,b)=>div(sub(a,b),add(a,b));
+function optics(p){
+ const l=p.lambda, ix=Math.min(69,Math.floor((l-400)/10)), t=(l-400)/10-ix;
+ const interp=j=>root.SI300[ix][j]*(1-t)+root.SI300[ix+1][j]*t;
+ const n=interp(1),k=interp(2),nf=1.46,alpha=4*Math.PI*k/(l*1e-9), d=p.film*1e-9;
+ const a=[nf,0], b=[n,k], r=fresnel(a,b), R=norm(r), z=Math.exp(-alpha*d);
+ // Uniform incident irradiance in oxide. Substrate is a semi-infinite absorber.
+ const phase=(index,thick)=>{const phi=4*Math.PI*index*thick/l;return [Math.cos(phi),Math.sin(phi)]};
+ const f=phase(nf,p.box), reff=div(mul(r,sub(f,one)),sub(one,mul(mul(r,r),f)));
+ const rho=mul(reff,mul(phase(n,p.film),[z,0]));
+ const forward=div(add(one,r),add(one,mul(r,rho)));
+ const rext=add(r,mul(mul(sub(one,mul(r,r)),rho),div(one,add(one,mul(r,rho)))));
+ // Integrated loss via the time-averaged Poynting vector.
+ const flux=(u,v)=>{const E=add(u,v),H=mul(b,sub(u,v));return (E[0]*H[0]+E[1]*H[1])/nf};
+ const top=flux(forward,mul(forward,rho)), bottom=z*flux(forward,mul(forward,reff));
+ const stack=top-bottom, single=(1-R)*(1-z), multi=single/(1-R*z);
+ const absorption={single,multi,stack}[p.opt], photon=hc/(l*1e-9);
+ const area=p.W*1e-6*p.L*1e-9, rate=p.power*1e9*p.trans*area*absorption/photon*1e-12;
+ const duration=p.width*(p.pulse==="gauss"?Math.sqrt(Math.PI/(4*Math.LN2)):1);
+ return {n,k,R,alpha,stack,multi,single,stackR:norm(rext),stackT:bottom,absorption,photon,
+   rate,pairs:rate*duration,area,fluence:p.power*1e-3*duration};
+}
+function channel(p,vg,vd,shift=0){
+ const F=x=>Math.log1p(Math.exp(x/(2*UT))), u=(vg-p.vt+shift)/p.slope;
+ const f=F(u),r=F(u-vd), mu=p.mu*1e-4,L=p.L*1e-9, beta=mu*ox/(p.tox*1e-9)*p.W*1e-6/L;
+ const a=mu*2*UT/(p.vs*1000*L);
+ return 1e6*2*p.slope*beta*UT*UT*(f-r)*(f+r+a*f*r)/((1+a*f)*(1+a*r));
+}
+function geometry(p){
+ const N=p.cells, h=p.L*1e-9/N, area=h*p.W*1e-6, K=si*p.film*1e-9/(h*h);
+ const cap=ox/(p.tox*1e-9)+ox/(p.box*1e-9)+p.cs*1e-3;
+ const b=cap/K, a=Math.acosh(1+b/2), weight=vec(N+2);
+ // Exact discrete drain weighting potential, with linear extrapolation to faces.
+ for(let i=1;i<=N;i++)weight[i]=Math.sinh((i-.5)*a)/(Math.sinh(N*a)*Math.cosh(a/2));
+ weight[N+1]=1;
+ return {N,h,area,b,weight,factor:q/(area*K),ell:Math.sqrt(si*p.film*1e-9/cap)*1e9};
+}
+function poisson(g,e,h,phi,tmp){
+ // Cell-centred screened Poisson equation with ψ(0)=ψ(L)=0.
+ for(let i=0;i<g.N;i++){
+   const inv=1/(2+g.b+(i===0||i===g.N-1?1:0)-(i?tmp[i-1]:0));
+   tmp[i]=inv;phi[i]=(g.factor*(h[i]-e[i])+(i?phi[i-1]:0))*inv;
+ }
+ for(let i=g.N-2;i>=0;i--)phi[i]+=tmp[i]*phi[i+1];
+}
+function rates(g,p,phi,hole,R){
+ const sign=hole?-1:1, mu=(hole?p.mup:p.mu)*1e-4, vs=p.vs*1000*(hole?0.8:1);
+ const N=g.N;
+ for(let j=0;j<=N;j++){
+   const dx=g.h*(j===0||j===N?0.5:1);
+   const v=p.vd*dx/(N*g.h)+(phi && p.feedback?((j<N?phi[j]:0)-(j?phi[j-1]:0)):0);
+   const u=sign*v/UT, D=UT*mu/Math.hypot(1,mu*v/(dx*vs));
+   const b=Math.abs(u)<1e-5?1-u/2+u*u/12:u/Math.expm1(u);
+   let left=D/dx*b,right=D/dx*(Math.abs(u)<1e-5?b+u:-u/Math.expm1(-u));
+   if(hole&&j===0)left*=p.sp/(p.sp+right);
+   if(hole&&j===N)right*=p.sp/(p.sp+left);
+   R.l[j]=left*1e-12/g.h; R.r[j]=right*1e-12/g.h;
+ }
+ return R;
+}
+function matrix(N){return {l:vec(N+1),r:vec(N+1)}}
+function implicit(g,R,x,step,src,tmp){
+ const N=g.N;
+ for(let i=0;i<N;i++){
+   const lo=i?step*R.r[i]:0,up=step*R.l[i+1];
+   const d=1/(1+step*(R.l[i]+R.r[i+1])-(i?lo*tmp[i-1]:0));
+   tmp[i]=up*d;x[i]=(x[i]+src+(i?lo*x[i-1]:0))*d;
+ }
+ for(let i=N-2;i>=0;i--)x[i]+=tmp[i]*x[i+1];
+ let prev=0,I=0;
+ for(let i=0;i<=N;i++){
+   const curr=i<N?x[i]:0;
+   I+=(R.r[i]*prev-R.l[i]*curr)*(g.weight[i+1]-g.weight[i]);prev=curr;
+ }
+ return I;
+}
+// Midpoint rule with separate normalization. Rectangular edges are grid nodes.
+function timeline(p){
+ const w=p.width, a=p.pulse==="rect"?w/2:2*w;
+ const grid=new Set([-2*w,-a,0,a,p.delay,p.end]);
+ if(a<2*w)for(let i=1;i<14;i++)grid.add(-2*w+1.5*w*i/14);
+ const count=(p.pulse==="rect"?40:120)*p.refine;
+ for(let i=1;i<count;i++)grid.add(-a+2*a*i/count);
+ let dt=Math.min(.025,w/40)/p.refine;
+ for(let x=a+dt;x<p.end;x+=dt){grid.add(x);dt*=1+0.032/p.refine}
+ const times=Array.from(grid).sort((a,b)=>a-b).filter((v,i,a)=>!i||v-a[i-1]>1e-10);
+ const pulse=times.map((x,i)=>{if(!i)return 0; const u=(x+times[i-1])/(2*w);
+   return p.pulse==="rect"?+(Math.abs(u)<=.5):(Math.abs(u)<=2?Math.exp(-4*Math.LN2*u*u):0)});
+ const area=pulse.reduce((s,y,i)=>i?s+y*(times[i]-times[i-1]):0,0);
+ return {times,pulse,area};
+}
+function simulate(p,options={}){
+ check(p);
+ const g=geometry(p), N=g.N,o=optics(p), e=vec(N),h=vec(N),phi=vec(N),tmp=vec(N);
+ const rn=matrix(N),rp=matrix(N),{times,pulse,area}=timeline(p);
+ let qn=0,qp=0,gen=0,rec=0,extE=0,extH=0,filtered=0,qGate=0,err=0,peakPhi=0;
+ const dark=channel(p,p.vg,p.vd),rows=[],profiles=[];
+ const linear=options.linear,coupled=p.feedback&&!linear;
+ const startE=vec(N),startH=vec(N),guess=vec(N),resid=vec(N);
+ let maxSteps=0,maxResidual=0;
+ rates(g,p,null,false,rn);rates(g,p,null,true,rp);
+ for(let i=0;i<times.length;i++){
+   const t=times[i], dt=i?t-times[i-1]:0, added=o.pairs*pulse[i]*dt/area;
+   gen+=added;
+   let ie=0,ih=0,omega=1;
+   startE.set(e);startH.set(h);guess.set(phi);
+   // Picard iteration of the coupled field/transport step with vector Aitken relaxation.
+   for(let it=0; ;it++){
+     e.set(startE);h.set(startH);
+     if(coupled){rates(g,p,guess,false,rn);rates(g,p,guess,true,rp)}
+     ie=dt?implicit(g,rn,e,dt,added/N,tmp):0;
+     ih=dt?-implicit(g,rp,h,dt,added/N,tmp):0;
+     poisson(g,e,h,phi,tmp);
+     if(!coupled)break;
+     let mag=0,num=0,den=0;
+     for(let j=0;j<N;j++){
+       const d=phi[j]-guess[j],diff=d-resid[j];
+       mag=Math.max(mag,Math.abs(d));num+=resid[j]*diff;den+=diff*diff;resid[j]=d;
+     }
+     if(mag<1e-7){maxSteps=Math.max(maxSteps,it+1);maxResidual=Math.max(maxResidual,mag);break}
+     if(it>=79||!Number.isFinite(mag))throw Error("Итерации поля не сошлись при t = "+t.toFixed(3)+" пс, Uси = "+p.vd.toFixed(3)+" В. Увеличьте дробление Δt или уменьшите интенсивность.");
+     if(it&&den>1e-30)omega=Math.max(.005,Math.min(1,-omega*num/den));
+     for(let j=0;j<N;j++)guess[j]+=omega*resid[j];
+   }
+   extE+=dt*(rn.l[0]*e[0]+rn.r[N]*e[N-1]);extH+=dt*(rp.l[0]*h[0]+rp.r[N]*h[N-1]);
+   if(!linear){
+     const lost=-Math.expm1(-dt/p.tau);
+     for(let j=0;j<N;j++){const v=lost*Math.min(e[j],h[j]);rec+=v;e[j]-=v;h[j]-=v}
+   }
+   // Local pair removal preserves the right-hand side of Poisson.
+   const shift=p.eta*sum(phi)/N, gate=channel(p,p.vg,p.vd,shift)-dark;
+   const direct=(ie+ih)*q*1e18, delta=direct+gate;
+   filtered=p.rc?filtered+(delta-filtered)*(-Math.expm1(-dt/p.rc)):delta;
+   const ne=sum(e),nh=sum(h);
+   err=Math.max(err,Math.abs(gen-extE-rec-ne),Math.abs(gen-extH-rec-nh));
+   qn+=dt*ie;qp+=dt*ih;qGate+=gate*dt*1e-3;
+   for(let j=0;j<N;j++)peakPhi=Math.max(peakPhi,Math.abs(phi[j]));
+   rows.push({t,light:pulse[i],ne,nh,shift,gate,direct,delta,filtered,total:dark+delta,
+     ie:ie*q*1e18,ih:ih*q*1e18,gen,rec,extE,extH,qd:(qn+qp)*q*1e15,qGate});
+   if(!options.lean)profiles.push({e:e.slice(),h:h.slice(),phi:phi.slice()});
+   if(options.untilDelay && t>=p.delay-1e-10)break;
+ }
+ let pi=0,di=0;
+ rows.forEach((v,i)=>{if(v.delta>rows[pi].delta)pi=i;if(Math.abs(v.t-p.delay)<Math.abs(rows[di].t-p.delay))di=i});
+ const last=rows.at(-1), peak=rows[pi];
+ if(!Number.isFinite(peakPhi)||!Number.isFinite(last.delta)||!Number.isFinite(err))throw Error("Расчёт не сошёлся. Уменьшите шаг времени или интенсивность.");
+ return {rows,profiles,o,g,dark,peak,pi,di,at:rows[di],last,err:err/Math.max(1,gen),peakPhi,maxSteps,maxResidual,charge:last.qd+last.qGate};
+}
+function curves(p,result){
+ const out=[],transfer=[];
+ for(let i=0;i<=40;i++){
+   const vd=p.vdMax*i/40, vg=-.2+(p.vgMax+.2)*i/40;
+   const run=simulate({...p,vd},{lean:true,untilDelay:true});
+   const dark=channel(p,vg,p.vd), gate=channel(p,vg,p.vd,result.at.shift)-dark;
+   out.push({x:vd,dark:run.dark,total:run.at.total,direct:run.at.direct,gate:run.at.gate,delta:run.at.delta});
+   transfer.push({x:vg,dark,total:dark+gate+result.at.direct,direct:result.at.direct,gate,delta:gate+result.at.direct});
+ }
+ return {out,transfer};
+}
+
+// Continuous-time Monte Carlo check of the drift-diffusion limit.
+// Exact exponential waiting times; no Euler time step or self-consistent field.
+function particles(p,count=6000,seed=421){
+ check(p);
+ if(!Number.isInteger(count)||count<1||count>100000||!Number.isInteger(seed))throw Error("Некорректный размер ансамбля или seed.");
+ const g=geometry(p),N=g.N, rn=rates(g,p,null,false,matrix(N)),rp=rates(g,p,null,true,matrix(N));
+ const reference=simulate({...p,feedback:false,refine:Math.max(p.refine,4)},{linear:true,lean:true,untilDelay:true});
+ let s=seed>>>0;
+ function rand(){
+   let y=s=(s+0x6D2B79F5)>>>0;y=Math.imul(y^(y>>>15),y|1);
+   y^=y+Math.imul(y^(y>>>7),y|61);return ((y^(y>>>14))>>>0)/4294967296+.5/4294967296;
+ }
+ let hops=0;const pe=vec(N),ph=vec(N);
+ function walk(k,t,R,hist){
+   while(t>0 && k>=0 && k<N){
+     const left=R.l[k], total=left+R.r[k+1];
+     if(!total || (t+=Math.log(rand())/total)<=0)break;
+     k+=rand()*total<left?-1:1;
+     if(++hops>25000000)throw Error("Слишком много скачков. Сократите задержку, сетку или ансамбль.");
+   }
+   if(k>=0&&k<N)hist[k]++;
+   return g.weight[k+1];
+ }
+ let mean=0,m2=0,generated=0;
+ for(let i=1;i<=count;i++){
+   let t;
+   if(p.pulse==="gauss"){
+     do{t=Math.sqrt(-2*Math.log(rand()))*Math.cos(2*Math.PI*rand())*p.width/Math.sqrt(8*Math.LN2)}while(Math.abs(t)>2*p.width);
+   }else t=p.width*(rand()-.5);
+   let val=0;
+   if(t<=p.delay){
+     generated++;
+     const j=Math.floor(rand()*N);
+     val=walk(j,p.delay-t,rn,pe)-walk(j,p.delay-t,rp,ph);
+   }
+   const d=val-mean;mean+=d/i;m2+=d*(val-mean);
+ }
+ const se=Math.sqrt(m2/(count*Math.max(1,count-1))), scale=reference.o.pairs*q*1e15;
+ return {seed,count,hops,generated,pe,ph,mean,se,charge:mean*scale,stderr:se*scale,
+   expected:reference.last.qd,ne:sum(pe)/count*reference.o.pairs,nh:sum(ph)/count*reference.o.pairs};
+}
+// Interacting macro-particles. Deposit charges as cell histograms and solve
+// screened Poisson between time slabs. A jump to a contact terminates a path.
+function ensemble(p,count=6000,seed=421,until=p.delay){
+ check(p);
+ if(!Number.isInteger(count)||count<1||count>100000||!Number.isInteger(seed)||!Number.isFinite(until)||until>p.end||until< -2*p.width)
+   throw Error("Проверьте параметры ансамбля");
+ const g=geometry(p),N=g.N,o=optics(p),weight=o.pairs/count;
+ let s=seed>>>0,hops=0,moves=0;
+ function random(){
+   s=(Math.imul(s,1664525)+1013904223)>>>0;
+   return (s+.5)/4294967296;
+ }
+ let ne=vec(N),nh=vec(N),xn=vec(N),xh=vec(N),phi=vec(N),tmp=vec(N),e=vec(N),h=vec(N);
+ const rn=matrix(N),rp=matrix(N),{times,pulse,area}=timeline({...p,delay:until});
+ let born=0,cdf=0,died=0,exitN=0,exitH=0,Qdir=0,Qgate=0;
+ const offset=random(),rows=[],dark=channel(p,p.vg,p.vd);
+ function move(k,time,R,hist){
+   if(++moves>25000000)throw Error("Сократите ансамбль или задержку для расчёта на сетке.");
+   const w0=g.weight[k+1];
+   while(k>=0&&k<N){
+     const left=R.l[k],total=left+R.r[k+1];
+     if(!total||(time+=Math.log(random())/total)<=0)break;
+     k+=random()*total<left?-1:1;
+     if(++hops>35000000)throw Error("Слишком много скачков. Уменьшите число частиц, ячеек или задержку.");
+   }
+   if(k>=0&&k<N)hist[k]++;
+   else if(R===rn)exitN++;else exitH++;
+   return g.weight[k+1]-w0;
+ }
+ for(let i=1;i<times.length&&times[i]<=until+1e-10;i++){
+   const dt=times[i]-times[i-1];
+   rates(g,p,phi,false,rn);rates(g,p,phi,true,rp);
+   xn.fill(0);xh.fill(0);
+   let dw=0;
+   for(let j=0;j<N;j++){
+     for(let k=0;k<ne[j];k++)dw+=move(j,dt,rn,xn);
+     for(let k=0;k<nh[j];k++)dw-=move(j,dt,rp,xh);
+   }
+   cdf+=pulse[i]*dt/area;
+   const target=Math.min(count,Math.floor(count*cdf+offset));
+   while(born<target){
+     const j=Math.floor(random()*N),time=random()*dt;
+     dw+=move(j,time,rn,xn)-move(j,time,rp,xh);born++;
+   }
+   [ne,xn]=[xn,ne];[nh,xh]=[xh,nh];
+   const prob=-Math.expm1(-dt/p.tau);
+   for(let j=0;j<N;j++){
+     const pairs=Math.min(ne[j],nh[j]);
+     for(let k=0;k<pairs;k++)if(random()<prob){died++;ne[j]--;nh[j]--}
+     e[j]=ne[j]*weight;h[j]=nh[j]*weight;
+   }
+   poisson(g,e,h,phi,tmp);
+   const shift=p.eta*sum(phi)/N;
+   Qdir+=dw*weight*q*1e15;
+   Qgate+=(channel(p,p.vg,p.vd,shift)-dark)*dt*1e-3;
+   rows.push({t:times[i],ne:sum(e),nh:sum(h),shift,qd:Qdir,qGate:Qgate});
+ }
+ return {count,seed,weight,hops,rows,generated:born,recombined:died,exitN,exitH,
+   balance:Math.max(Math.abs(born-died-exitN-sum(ne)),Math.abs(born-died-exitH-sum(nh))),
+   direct:Qdir,gate:Qgate,ne:sum(e),nh:sum(h),e,h,phi};
+}
+root.MOS={defaults,presets,limits,check,optics,channel,geometry,poisson,rates,simulate,curves,particles,ensemble,UT,q};
+if(typeof module!=="undefined")module.exports=root.MOS;
+})(globalThis);
+
+"use strict";
+const $=id=>document.getElementById(id);
+const colors={teal:"#008675",blue:"#386dd4",orange:"#ce731b",violet:"#875aba",red:"#c04e55",gray:"#6f8296",ink:"#1a3953"};
+const icons={
+wave:"M2 12h5l3-9 4 18 3-9h5",sun:"M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5 M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
+folder:"M3 19V5h6l2 3h10v3M3 19l3-8h16l-3 8Z",save:"M4 3h13l4 4v14H3V3Z M7 3v6h9V3 M7 21v-8h10v8",
+help:"M9 9a3 3 0 1 1 5 2c-2 1-2 2-2 3M12 17v.2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
+reset:"M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7",play:"M6 4l13 8L6 20Z",curve:"M3 3v18h18M6 17c4-1 3-9 8-10h6M6 18c6 0 5-6 10-6h4",
+layers:"M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5",check:"M12 2l9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6ZM8 12l3 3 5-6",
+pin:"M7 3h10M9 3v7l-4 5h14l-4-5V3M12 15v7",download:"M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
+x:"M6 6l12 12M6 18 18 6",bolt:"M14 2 4 14h7l-1 8 10-13h-7z",
+clock:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2",
+sliders:"M4 6h4m4 0h8M4 12h10m4 0h2M4 18h1m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM5 16h4v4H5z",
+chip:"M5 5h14v14H5zM9 9h6v6H9zM8 2v3m8-3v3M8 19v3m8-3v3M2 8h3m-3 8h3m14-8h3m-3 8h3",
+grid:"M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18",
+charge:"M4 5h16M8 9v9m8-9v9M2 13h6m8 0h6M11 3h2",
+eye:"M2 12Q12-2 22 12Q12 26 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+};
+const icon=k=>'<svg class="ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>';
+function fmt(x,d=3){
+ if(!Number.isFinite(x))return "—";
+ if(x===0)return "0";
+ if(Math.abs(x)<.001 || Math.abs(x)>=1e5)return x.toExponential(Math.min(2,d)).replace(".",",").replace("e+","e");
+ return Number(x.toPrecision(d)).toLocaleString("ru-RU",{maximumFractionDigits:8});
+}
+function ticks(low,high,n){
+ const raw=(high-low)/n,pow=Math.pow(10,Math.floor(Math.log10(raw))),step=[1,2,2.5,5,10].find(v=>v*pow>=raw*.99999)*pow;
+ const arr=[];for(let i=Math.ceil(low/step-1e-8);i<=Math.floor(high/step+1e-8);i++)arr.push(i*step);
+ return arr;
+}
+let plots=[];
+function plot(id,data,xKey,ys,opts={}){
+ const el=$(id);
+ const render=()=>{
+ if(!el.isConnected)return;
+ const W=Math.max(235,Math.floor(el.clientWidth)),H=opts.height||245;
+ const x=d=>d[xKey], xmin=opts.min??x(data[0]),xmax=opts.max??x(data.at(-1)), inv=v=>opts.log?Math.pow(10,v):v;
+ const trans=v=>opts.log?Math.log10(Math.max(1e-12,v)):v;
+ const xx=d=>x(d)>=xmin-1e-7&&x(d)<=xmax+1e-7;
+ let arr=ys.flatMap(s=>(s.data||data).filter(xx).map(d=>d[s.key]).filter(v=>Number.isFinite(v)&&(!opts.log||v>0)).map(trans));
+ if(!arr.length)arr=[0];
+ let lo=Math.min(...arr),hi=Math.max(...arr);
+ if(!opts.log&&!opts.tight){lo=Math.min(0,lo);hi=Math.max(0,hi)}
+ if(hi-lo<1e-15){hi=lo+1}
+ const span=hi-lo;
+ hi+=.09*span;if(lo!==0)lo-=.08*span;
+ if(opts.log){lo=Math.floor(lo);hi=Math.ceil(hi)}
+ const sy=ticks(lo,hi,Math.floor((H-55)/35)),sx=ticks(xmin,xmax,Math.max(3,Math.floor((W-70)/62)));
+ const L=Math.max(33,...sy.map(v=>fmt(inv(v)).length*6.8+10)),R=W-13,T=27,B=H-35;
+ const X=v=>L+(v-xmin)/(xmax-xmin)*(R-L),Y=v=>B-(trans(v)-lo)/(hi-lo)*(B-T);
+ const line=(x1,y1,x2,y2,c,d='')=>'<line x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'" stroke="'+c+'" '+d+'/>';
+ const txt=(a,b,t,anchor='middle')=>'<text x="'+a+'" y="'+b+'" text-anchor="'+anchor+'">'+t+'</text>';
+ let svg='<svg class="chart" role="img" aria-label="'+opts.y+' по оси '+opts.x+'" viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg"><defs><clipPath id="clip'+id+'"><rect x="'+L+'" y="'+T+'" width="'+(R-L)+'" height="'+(B-T)+'"/></clipPath></defs><g fill="#576e81" font-family="Segoe UI,Arial" font-size="11.5">';
+ svg+=txt(2,14,opts.y,"start")+txt(R,H-3,opts.x,"end");
+ for(let v of sy){let yy=Y(inv(v));svg+=line(L,yy,R,yy,"#e3eaf0")+txt(L-8,yy+4,fmt(inv(v)),"end")}
+ for(let v of sx){let px=X(v); svg+=line(px,T,px,B,"#e8eef3")+txt(px,B+16,fmt(v),px>R-13?"end":"middle")}
+ svg+=line(L,B,R,B,"#b9cad5")+line(L,T,L,B,"#b9cad5")+'</g><g clip-path="url(#clip'+id+')">';
+ if(opts.pulse){
+   let p=opts.pulse,w=p.width, a=X(-w/2),b=X(w/2);
+   if(p.pulse==="rect")svg+='<rect x="'+a+'" y="'+T+'" width="'+(b-a)+'" height="'+(B-T)+'" fill="#ffbf42" opacity=".16"/>';
+   else{
+     let d='M'+X(-2*w)+' '+B;
+     for(let i=-100;i<=100;i++){let u=i/50;d+=' L'+X(u*w)+' '+(B-(B-T)*Math.exp(-4*Math.LN2*u*u))}
+     svg+='<path d="'+d+'L'+X(2*w)+' '+B+'Z" fill="#ffbf42" opacity=".2"/>';
+   }
+ }
+ for(const s of [...ys].reverse()){
+   const d=s.data||data, points=d.filter(a=>Number.isFinite(a[s.key])&&(!opts.log||a[s.key]>0));
+   let coords=points.map(a=>[X(x(a)).toFixed(2),Y(a[s.key]).toFixed(2)].join(","));
+   if(s.dots)for(let xy of coords){let [x,y]=xy.split(",");svg+='<circle cx="'+x+'" cy="'+y+'" r="3" fill="white" stroke="'+s.color+'" stroke-width="1.6"/>'}
+   else svg+='<polyline fill="none" points="'+coords.join(" ")+'" stroke="'+s.color+'" stroke-width="'+(s.width||2.2)+'" stroke-linecap="round" stroke-linejoin="round" '+(s.dash?'stroke-dasharray="'+s.dash+'"':'')+'/>';
+ }
+ if(opts.mark!=null)svg+=line(X(opts.mark),T,X(opts.mark),B,"#6b8190",'stroke-dasharray="3 4"');
+ if(opts.dot){const d=opts.dot;svg+='<circle cx="'+X(x(d))+'" cy="'+Y(d[ys[0].key])+'" r="4.3" stroke="white" stroke-width="1.8" fill="'+ys[0].color+'"/>'}
+ svg+='<g data-cross></g></g><rect data-catch x="'+L+'" y="'+T+'" width="'+(R-L)+'" height="'+(B-T)+'" fill="transparent" style="cursor:crosshair"/></svg>';
+ el.innerHTML='<div class="legend">'+ys.map(s=>'<span><i style="--c:'+s.color+';border-top-style:'+(s.dash?"dashed":s.dots?"dotted":"solid")+'"></i>'+s.name+'</span>').join("")+'</div>'+svg+'<div class="tip"></div>';
+ const overlay=el.querySelector('[data-catch]'),tip=el.querySelector('.tip'),cross=el.querySelector('[data-cross]');
+ const nearest=(a,v)=>a.reduce((i,d,j)=>Math.abs(x(d)-v)<Math.abs(x(a[i])-v)?j:i,0);
+ const value=ev=>xmin+(ev.clientX-overlay.getBoundingClientRect().left)/(R-L)*(xmax-xmin);
+ overlay.onpointermove=ev=>{
+   const index=nearest(data,value(ev)),d=data[index],px=X(x(d));
+   let tag=opts.x.split(",")[0]+' = '+fmt(x(d),4)+' '+opts.x.split(",").at(-1).trim();
+   let sg=line(px,T,px,B,"#537080",'stroke-dasharray="3 3"');
+   for(const s of ys){
+     const a=s.data||data;
+     if(x(d)<x(a[0])-1e-8||x(d)>x(a.at(-1))+1e-8)continue;
+     const val=(s.data?a[nearest(a,x(d))]:d)[s.key];if(!Number.isFinite(val))continue;
+     sg+='<circle cx="'+px+'" cy="'+Y(val)+'" r="3.3" fill="'+s.color+'" stroke="white"/>';
+     tag+='<div><i style="background:'+s.color+'"></i>'+s.name+'<b>'+fmt(val,4)+'</b></div>';
+   }
+   cross.innerHTML=sg;tip.innerHTML=tag;tip.style.display="block";tip.style.top="45px";
+   tip.style.left=Math.max(0,px+tip.offsetWidth+15<W?px+12:px-tip.offsetWidth-12)+"px";
+ };
+ overlay.onpointerleave=()=>{cross.innerHTML="";tip.style.display="none"};
+ if(opts.pick)overlay.onclick=ev=>opts.pick(nearest(data,value(ev)));
+ };
+ plots.push(render);render();
+}
+let resizing;
+window.addEventListener("resize",()=>{clearTimeout(resizing);resizing=setTimeout(()=>plots.forEach(func=>func()),140)});
+function scheme(p){
+ const color=p.lambda<450?"#804ace":p.lambda<490?"#2379d1":p.lambda<570?"#00a566":p.lambda<610?"#d39b03":p.lambda<750?"#d44f31":"#a13465";
+ const beam=x=>'<path d="M'+x+' 10v42" stroke="'+color+'" stroke-width="2" marker-end="url(#arrow)"/>';
+ return '<svg class="scheme" viewBox="0 0 310 204" xmlns="http://www.w3.org/2000/svg" aria-label="Сечение КНИ-транзистора" role="img"><defs>'+
+ '<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="'+color+'"/></marker>'+
+ '<linearGradient id="ray" x2="0" y2="1"><stop stop-color="'+color+'" stop-opacity="0"/><stop offset="1" stop-color="'+color+'" stop-opacity=".2"/></linearGradient>'+
+ '<linearGradient id="chip" x2="0" y2="1"><stop stop-color="#d8ebff"/><stop offset="1" stop-color="#bed8f1"/></linearGradient>'+
+ '<pattern id="buried" patternUnits="userSpaceOnUse" width="7" height="7"><rect width="7" height="7" fill="#e7eef5"/><path d="M0 0 7 7" stroke="#cfdae5"/></pattern></defs>'+
+ '<rect x="16" y="146" width="278" height="37" rx="3" fill="#9db2c5"/><rect x="16" y="119" width="278" height="30" fill="url(#buried)"/>'+
+ '<rect x="16" y="80" width="278" height="39" fill="url(#chip)"/><path fill="#5288c4" d="M16 80h74v39H16zM220 80h74v39h-74z"/>'+
+ '<path fill="#e5cf93" d="M90 73h130v7H90z"/><path fill="#375470" d="M32 65h44v15H32zM234 65h44v15h-44zM90 56h130v17H90z"/>'+
+ '<path stroke="#8195a8" stroke-width="1.4" d="M54 65V47m202 18V47"/><rect x="93" width="124" height="56" fill="url(#ray)"/>'+[113,141,169,197].map(beam).join('')+
+ '<g font-family="Segoe UI,Arial" text-anchor="middle" font-size="12" font-weight="550" fill="#394f63"><text x="54" y="40">Исток</text><text x="256" y="40">Сток</text><text x="155" y="68" font-size="11" fill="white">Затвор</text>'+
+ '<text x="54" y="104" fill="white">n⁺</text><text x="256" y="104" fill="white">n⁺</text><text x="155" y="104">Si · '+fmt(p.film)+' нм</text><text x="155" y="138">SiO₂ · '+fmt(p.box,4)+' нм</text><text x="155" y="170" fill="#193953">Подложка Si</text></g></svg>';
+}
+
+"use strict";
+const M=MOS;
+const groups=[
+ ["sun","Лазерный импульс",[
+  ["pulse"],["lambda","Длина волны","нм"],["width","Длительность","пс","Полная ширина на половине высоты для гауссовой формы"],
+  ["power","Пиковая интенсивность","10⁹ Вт/м²","Интенсивность в оксиде до ослабления электродом затвора",true]]],
+ ["bolt","Смещения и время",[
+  ["vg","Затвор Uзи","В"],["vd","Сток Uси","В"],["delay","Срез ВАХ","пс","Задержка относительно центра импульса"],
+  ["end","Конец окна","пс"],["rc","Постоянная времени измерителя","пс","0 отключает однополюсный фильтр",true]]],
+ ["layers","Геометрия и оптика",[
+  ["L","Длина канала","нм"],["W","Ширина","мкм"],["film","Толщина Si","нм"],["tox","Оксид затв.","нм"],["box","Скрытый SiO₂","нм"],["trans","Пропускание","доля","Доля света, прошедшего затвор"],["opt"]]],
+ ["chip","Параметры переноса",[
+  ["vt","Порог Uₜ","В"],["slope","Фактор n",""],["mu","Подвижность электронов","см²/(В·с)","",true],
+  ["mup","Подвижность дырок","см²/(В·с)","",true],["vs","vₛ электронов","км/с"],["sp","Уход дырок","м/с","Эффективная скорость отвода на контактах"],
+  ["tau","Рекомбинация","пс"],["eta","Связь η","","Пересчёт среднего потенциала в эффективный сдвиг затворного напряжения"],
+  ["cs","Дополнительная ёмкость","мФ/м²","Экранирование канала",true],["feedback"]]],
+ ["grid","Сетка и диапазон ВАХ",[
+  ["cells","Число ячеек",""],["refine","Дробление Δt","×","Целое от 1 до 8. Больше — точнее."],
+  ["vdMax","До Uси","В"],["vgMax","До Uзи","В"]]]
+];
+let p={...M.defaults},r,iv,tab="time",pin=null,zoom=true,shown="delta",ivMode="full",idx=0;
+let ens=null,pulse="rect",mc=null,gridReport=null,measurement=null,dirty=false,toastTimer,refSize=6000,refSeed=421;
+const headings={time:"Ток стока во времени",iv:"Вольт-амперные характеристики",space:"Распределение носителей",light:"Поглощение в кремнии",check:"Численная проверка"};
+const row=(k,v)=>'<div class="row"><span>'+k+'</span><strong>'+v+'</strong></div>';
+const badge=t=>'<span class="badge">'+t+'</span>';
+const S=(key,name,c,extra={})=>({key,name,color:colors[c],...extra});
+const seg=(id,options,value)=>'<div class="seg" id="'+id+'">'+options.map(([k,label])=>'<button type="button" class="'+(k===value?"active":"")+'" data-value="'+k+'">'+label+'</button>').join("")+'</div>';
+function onSeg(id,func){$(id).onclick=e=>{let b=e.target.closest("button");if(b)func(b.dataset.value)}}
+function message(s){clearTimeout(toastTimer);$("toast").textContent=s;toastTimer=setTimeout(()=>$("toast").textContent="",3600)}
+function modal(title,html){$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("dialog").showModal()}
+function field([key,label,unit,hint="",wide=false]){
+ if(key==="pulse")return '<div class="wide">'+seg("pulse",[["rect","Прямоугольный"],["gauss","Гауссов"]],p.pulse)+'</div>';
+ if(key==="opt")return '<label class="wide">Оптическая модель<select id="opt"><option value="single">Один проход</option><option value="multi">Многократные отражения</option><option value="stack">Когерентная плёнка и SiO₂</option></select></label>';
+ if(key==="feedback")return '<label class="wide checklabel"><input type="checkbox" id="feedback"> Поле фотозаряда в переносе</label>';
+ const [lo,hi]=M.limits[key];
+ return '<label class="'+(wide?"wide":"")+'" title="'+hint+' ('+lo+' … '+hi+')">'+label+'<div class="field"><input id="'+key+'" autocomplete="off" inputmode="decimal" aria-label="'+label+'"><span>'+unit+'</span></div></label>';
+}
+function setPulse(v){pulse=v;$("pulse").querySelectorAll('button').forEach(b=>b.classList.toggle("active",b.dataset.value===v))}
+function writeForm(params,example){
+ for(const k in M.limits){$(k).value=String(params[k]).replace(".",",");$(k).parentNode.classList.remove("invalid")}
+ $("feedback").checked=params.feedback;$("opt").value=params.opt;setPulse(params.pulse);$("example").value=example;
+}
+function readForm(){
+ const v={pulse,opt:$("opt").value,feedback:$("feedback").checked};
+ for(const [key,[a,b]] of Object.entries(M.limits)){
+  const s=$(key).value.trim().replace(",",".");v[key]=s===""?NaN:Number(s);
+  const bad=!(v[key]>=a&&v[key]<=b)||(["cells","refine"].includes(key)&&!Number.isInteger(v[key]));
+  $(key).parentNode.classList.toggle("invalid",bad);
+  if(bad){$(key).closest("details").open=true;$(key).focus();throw Error($(key).ariaLabel+" — допустимо от "+a+" до "+b+(["cells","refine"].includes(key)?", целое":""))}
+ }
+ return M.check(v);
+}
+function changed(){
+ dirty=true;$("example").value="custom";$("error").textContent="";messages();
+}
+function run(v,keep=false){
+ try{
+   const next=M.simulate(v);
+   r=next;p={...v};iv=null;idx=r.di;ens=null;mc=null;gridReport=null;dirty=false;
+   if(!keep)zoom=v.delay<=Math.max(3*v.width,12,v.L/16);
+   $("error").textContent="";
+   draw();
+ }catch(e){$("error").textContent=e.message;throw e}
+}
+function selectExample(name){
+ const v={...M.defaults,...M.presets[name]};
+ writeForm(v,name);run(v);
+}
+function metrics(items){
+ $("metrics").innerHTML=items.map(([ico,label,n,u="",d=4])=>'<div class="metric"><small>'+icon(ico)+label+'</small><b>'+(typeof n==="string"?n:fmt(n,d))+' <span>'+u+'</span></b></div>').join("");
+}
+function condition(v){return fmt(v.lambda,5)+" нм · "+fmt(v.width,4)+" пс · Uзи = "+fmt(v.vg,4)+" В · Uси = "+fmt(v.vd,4)+" В"}
+function messages(){
+ let s="";
+ if(dirty)s+='<div class="notice">Параметры изменены. Нажмите «Рассчитать», чтобы обновить графики и экспорт.</div>';
+ if(pin)s+='<div class="notice info">Закреплено для сравнения · '+condition(pin.p)+' · '+fmt(pin.p.power,4)+' ГВт/м² · пик '+fmt(pin.r.peak.delta,4)+' мкА. <button id="unpin" class="link">Снять</button></div>';
+ if(r.peakPhi>0.1)s+='<div class="notice">Возмущение потенциала превышает 0,1 В. Проверьте сходимость. Линейное экранирование и постоянные параметры могут быть неприменимы.</div>';
+ if(r.err>1e-7)s+='<div class="notice">Невязка баланса превышает 10⁻⁷. Уточните сетку и шаг времени.</div>';
+ $("messages").innerHTML=s;
+ if($("unpin"))$("unpin").onclick=()=>{pin=null;draw()};
+}
+function draw(){
+ plots=[];
+ for(const b of document.querySelectorAll("[data-tab]")){b.classList.toggle("active",b.dataset.tab===tab);b.setAttribute("aria-current",b.dataset.tab===tab?"page":"false")}
+ $("heading").textContent=headings[tab];$("conditions").textContent=condition(p);
+ $("pin").classList.toggle("active",!!pin);$("pin").innerHTML=icon("pin")+(pin?"Снять":"Сравнить");
+ $("pin").title="Закрепить текущий расчёт, затем изменить параметры";
+ $("pin").hidden=!["time","iv","light"].includes(tab);
+ $("pin").style.display=$("pin").hidden?"none":"";
+ $("status").textContent="Si, 300 К   ·   "+p.cells+" ячеек   ·   "+(r.rows.length-1)+" шагов   ·   невязка "+fmt(r.err);
+ messages();
+ metrics([["wave","Пик ΔIс",r.peak.delta,"мкА"],["clock","Время пика",r.peak.delta>0?r.peak.t:"—","пс"],["charge","Заряд ΔQс",r.charge,"фКл"],["bolt","Темновой ток",r.dark,"мкА"]]);
+ try{({time:timeTab,iv:ivTab,space:spaceTab,light:lightTab,check:checkTab})[tab]()}
+ catch(ex){$("panel").innerHTML='<div class="notice"></div>';$("panel").firstElementChild.textContent=ex.message;message(ex.message)}
+}
+function timeBar(){
+ return '<div class="timebar"><span class="slabel">Срез</span><input aria-label="Время среза" id="seek" type="range" min="0" max="'+(r.rows.length-1)+'" step="1" value="'+idx+'"><b id="tread">'+fmt(r.rows[idx].t,4)+' пс</b><button id="maxpoint">К пику</button><button id="slice">ВАХ →</button></div>';
+}
+function selectTime(i){
+ idx=i;$("seek").value=i;if(tab==="time"&&r.rows[i].t>Math.max(3*p.width,12,p.L/16))zoom=false;$("tread").textContent=fmt(r.rows[i].t,4)+" пс";
+ if(tab==="space")spaceDraw();else{timeDraw();timeRows()}
+}
+function bindTime(){
+ $("seek").oninput=e=>selectTime(+e.target.value);
+ $("maxpoint").onclick=()=>selectTime(r.pi);
+ $("slice").onclick=()=>{
+   if(dirty)return message("Сначала рассчитайте изменённые параметры");
+   const delay=r.rows[idx].t;
+   // Reuse the time grid when the selected node is already on it.
+   p.delay=delay;r.di=idx;r.at=r.rows[idx];iv=null;ens=null;mc=null;gridReport=null;
+   $("delay").value=String(delay).replace(".",",");$("example").value="custom";tab="iv";draw();
+ };
+}
+function timeTab(){
+ plots=[];const mainMode=seg("mode",[["delta","ΔIс"],["total","Iс"],["parts","Вклады"]],shown);
+ $("panel").innerHTML='<div class="split"><div class="card"><div class="cardhead"><h2>Переходный процесс</h2>'+mainMode+'</div>'+
+ '<div id="trace" class="plot"></div>'+timeBar()+'</div><div class="card"><div class="cardhead"><h2>Структура КНИ</h2>'+badge("n-МОП")+'</div>'+
+ scheme(p)+'<div id="readout"></div></div></div>'+
+ '<div class="twocol"><div class="card"><div class="cardhead"><h2>Носители в канале</h2>'+badge("Избыточные")+'</div><div class="plot" id="pop"></div></div>'+
+ '<div class="card"><div class="cardhead"><h2>Модуляция канала</h2>'+badge("η = "+fmt(p.eta))+'</div><div class="plot" id="potential"></div></div></div>'+
+ '<div class="desc">Жёлтая область показывает импульс. Ноль времени совпадает с его центром. Интеграл ΔQс вычислен до '+fmt(p.end,4)+' пс по току до фильтрации.'+
+ (r.peak.delta>0&&Math.abs(r.last.delta)>r.peak.delta*.01?' К концу окна сигнал превышает 1 % пика. Для полного заряда увеличьте окно.':'')+'</div>';
+ onSeg("mode",v=>{shown=v;timeTab()});timeDraw();timeRows();bindTime();
+}
+function timeRows(){
+ const a=r.rows[idx];
+ $("readout").innerHTML=row("Поглощено в Si",fmt(100*r.o.absorption)+" %")+row("Создано пар",fmt(r.o.pairs,4))+
+ row("Ток при "+fmt(a.t,4)+" пс",fmt(a.total,4)+" мкА")+row("Вклад канала",fmt(a.gate,4)+" мкА");
+}
+function timeDraw(){
+ plots=[];
+ const max=Math.min(p.end,Math.max(3*p.width,12,p.L/16));
+ const options={x:"t, пс",y:"Ток, мкА",mark:r.rows[idx].t,pulse:p,pick:selectTime};
+ const mode=shown==="total"?"total":"delta";
+ const series=shown==="parts"?[S("ie","Электроны","blue"),S("ih","Дырки","violet"),S("gate","Канал","orange")]:
+  [S(mode,shown==="total"?"Ток стока":"Суммарный","teal",{width:2.65})];
+ if(shown==="delta")series.push(S("direct","Прямой","blue",{dash:"5 4"}),S("gate","Канал","orange"));
+ if(shown==="total")series.push(S("dark","Темновой","gray",{dash:"5 4",data:r.rows.map(d=>({t:d.t,dark:r.dark}))}));
+ if(p.rc>0&&shown!=="parts")series.push(S("rc","Измеритель","violet",{data:r.rows.map(d=>({t:d.t,rc:d.filtered+(shown==="total"?r.dark:0)}))}));
+ if(pin)series.push(S(mode,"Сравнение","red",{data:pin.r.rows,dash:"6 4"}));
+ plot("trace",r.rows,"t",series,{...options,height:Math.max(246,Math.min(344,window.innerHeight*.32)),dot:shown==="parts"?null:r.peak,
+    max:zoom?max:p.end});
+ if(!$("zoom")){
+   const b=document.createElement("button");b.id="zoom";b.className="link";$("trace").before(b);
+   b.onclick=()=>{zoom=!zoom;timeDraw()};
+ }
+ $("zoom").textContent=zoom?"Показать всё окно":"Увеличить фронт";$("zoom").style.display=max<p.end?"inline-flex":"none";
+ plot("pop",r.rows,"t",[S("ne","Электроны","blue"),S("nh","Дырки","orange")],{...options,height:211,y:"Количество, шт."});
+ plot("potential",r.rows.map(a=>({t:a.t,v:1000*a.shift})),"t",[S("v","Эквивалентный сдвиг затвора","violet")],{...options,height:211,y:"ΔUз, мВ"});
+}
+function ivTab(){
+ if(!iv)iv=M.curves(p,r);
+ if(pin&&!pin.iv)pin.iv=M.curves(pin.p,pin.r);
+ const dark=ivMode==="full", yaxis=dark?"Iс, мкА":"ΔIс, мкА";
+ const list=key=>{
+   const ys=dark?[S("total","При импульсе","teal"),S("dark","Без света","gray",{dash:"6 4"})]:
+    [S("delta","Сумма","teal"),S("direct","Прямой","blue",{dash:"4 4"}),S("gate","Канал","orange")];
+   if(pin)ys.push(S(dark?"total":"delta","Сравнение","red",{data:pin.iv[key],dash:"6 4"}));
+   if(measurement&&dark&&key==="transfer")ys.push(S("dark","Измерения","orange",{data:measurement,dots:true}));
+   return ys;
+ };
+ metrics([["clock","Задержка",p.delay,"пс"],["bolt","Без света",r.dark,"мкА"],["wave","С импульсом",r.at.total,"мкА"],["charge","Приращение",r.at.delta,"мкА"]]);
+ $("panel").innerHTML='<div class="card"><div class="cardhead"><h2>Временной срез при t = '+fmt(p.delay,4)+' пс</h2>'+seg("ivmode",[["full","Ток"],["delta","Приращение"]],ivMode)+'</div>'+
+ '<div class="desc">Каждая точка соответствует отдельному импульсу при неизменных напряжениях. Сигнал до фильтрации.'+(pin?' Сравнение при '+fmt(pin.p.delay,4)+' пс.':'')+'</div>'+
+ '<div class="timebar">'+[[-p.width,"До импульса"],[0,"Центр"],[r.peak.t,"Пик"],[Math.min(p.end,r.peak.t+10),"Пик + 10 пс"]].map(([t,label],i)=>'<button data-delay="'+(i===0?-2*p.width:t)+'">'+label+'</button>').join("")+'</div></div>'+
+ '<div class="twocol"><div class="card"><h2>Выходная ВАХ</h2><p class="desc">Uзи = '+fmt(p.vg)+' В</p><div id="output" class="plot"></div></div>'+
+ '<div class="card"><h2>Передаточная характеристика</h2><p class="desc">Uси = '+fmt(p.vd)+' В</p><div id="transfer" class="plot"></div></div></div>'+
+ '<div class="card"><div class="cardhead"><h2>Калибровка темнового тока</h2><div class="flex"><button id="loadcurve">Измерения CSV</button>'+(measurement?'<button id="clearcurve">Убрать</button><button class="primary" id="fit">Подобрать Uₜ и μₙ</button>':'')+'</div></div>'+
+ '<p class="desc">'+(measurement?'Загружено точек — '+measurement.length+'. Проверьте Uси. Подбор изменяет также подвижность электронов в модели переноса.':'Два столбца без света при том же Uси — Uзи (В) и Iс (мкА). Разделитель «;» или запятая, заголовок необязателен.')+'</p></div>'+
+ '<p class="desc">При Uси = 0 возможен синфазный ток перезарядки контактов относительно затвора. Ток проводимости канала при этом равен нулю. В этой модели Uзи влияет только на ток канала.</p>';
+ onSeg("ivmode",v=>{ivMode=v;ivTab()});
+ plots=[];plot("output",iv.out,"x",list("out"),{x:"Uси, В",y:yaxis,height:285});
+ plot("transfer",iv.transfer,"x",list("transfer"),{x:"Uзи, В",y:yaxis,height:285});
+ document.querySelectorAll("[data-delay]").forEach(b=>b.onclick=()=>{
+   if(dirty)return message("Сначала рассчитайте изменённые параметры");
+   const delay=+b.dataset.delay;$("delay").value=String(delay).replace(".",",");run({...p,delay},true);
+ });
+ $("loadcurve").onclick=()=>$("measure").click();
+ if(measurement){$("clearcurve").onclick=()=>{measurement=null;ivTab()};$("fit").onclick=fitData}
+}
+function profile(i){
+ const g=r.g,pr=r.profiles[i],factor=1/(g.area*p.film*1e-9)*1e-6;
+ return Array.from(pr.e,(e,j)=>({x:(j+.5)*p.L/g.N,n:e*factor,h:pr.h[j]*factor,phi:pr.phi[j]*1000,w:g.weight[j+1]}));
+}
+function spaceTab(){
+ $("panel").innerHTML='<div class="card"><div class="cardhead"><h2>Профили от истока к стоку</h2>'+badge("Длина "+fmt(p.L,4)+" нм")+'</div>'+
+ timeBar()+'</div><div class="twocol"><div class="card"><h2>Избыточные концентрации</h2><div class="plot" id="concentration"></div></div>'+
+ '<div class="card"><h2>Возмущение потенциала</h2><div class="plot" id="phi"></div></div></div>'+
+ '<div class="twocol"><div class="card"><h2>Баланс в момент среза</h2><div id="balance"></div></div>'+
+ '<div class="card"><h2>Весовой потенциал стока</h2><div class="plot" id="weight"></div></div></div>'+
+ '<p class="desc">Показаны средние по толщине плёнки величины. Объём ячейки равен W·h·d. Крайние точки профилей находятся на расстоянии половины ячейки от контактов.</p>';
+ bindTime();spaceDraw();
+}
+function spaceDraw(){
+ plots=[];
+ const a=r.rows[idx], dat=profile(idx);
+ metrics([["clock","Время среза",a.t,"пс"],["wave","Электроны",a.ne,"шт."],["wave","Дырки",a.nh,"шт."],["bolt","Сдвиг затвора",a.shift*1e3,"мВ"]]);
+ const opts={x:"x, нм",min:0,max:p.L,height:245};
+ plot("concentration",dat,"x",[S("n","Электроны","blue"),S("h","Дырки","orange")],{...opts,y:"Концентрация, см⁻³"});
+ plot("phi",[{x:0,phi:0},...dat,{x:p.L,phi:0}],"x",[S("phi","Потенциал","violet")],{...opts,y:"ψ, мВ"});
+ plot("weight",[{x:0,w:0},...dat,{x:p.L,w:1}],"x",[S("w","Вес стока","teal")],{...opts,y:"w, доля",height:174});
+ $("balance").innerHTML=row("Сгенерировано пар",fmt(a.gen,6))+row("Рекомбинировало пар",fmt(a.rec,6))+row("Электронов на контактах",fmt(a.extE,6))+row("Дырок на контактах",fmt(a.extH,6))+
+ row("Заряд в канале",fmt((a.nh-a.ne)*M.q*1e15,4)+" фКл")+row("Длина экранирования",fmt(r.g.ell,4)+" нм");
+}
+function spectrum(v){
+ const data=[];for(let x=400;x<=1100;x+=2){
+  const o=M.optics({...v,lambda:x});
+  data.push({x,abs:o.absorption*100,single:o.single*100,multi:o.multi*100,stack:o.stack*100,pairs:o.pairs,alpha:o.alpha});
+ }
+ return data;
+}
+function lightTab(){
+ const o=r.o,data=spectrum(p);
+ metrics([["sun","Поглощение",o.absorption*100,"%"],["bolt","Энергия фотона",o.photon/M.q,"эВ"],["layers","Глубина 1/e",1e6/o.alpha,"мкм"],["wave","Создано пар",o.pairs,"шт."]]);
+ $("panel").innerHTML='<div class="twocol"><div class="card"><h2>Доля поглощения в плёнке</h2><div class="plot" id="spectrum"></div></div>'+
+ '<div class="card"><h2>Выход пар при одной энергии импульса</h2><div class="plot" id="quant"></div></div></div>'+
+ '<div class="twocol"><div class="card"><h2>Оптические константы Si при '+fmt(p.lambda,5)+' нм</h2>'+
+ row("Показатель n",fmt(o.n,5))+row("Коэффициент экстинкции k",fmt(o.k,5))+
+ row("Поглощение α",fmt(o.alpha/100,5)+" см⁻¹")+row("Отражение на SiO₂/Si",fmt(o.R*100,4)+" %")+row("Энергия на единицу площади",fmt(o.fluence*100,5)+" мкДж/см²")+'</div>'+
+ '<div class="card"><h2>Сравнение моделей</h2>'+row("Один проход",fmt(100*o.single,4)+" %")+row("Без учёта фазы",fmt(100*o.multi,4)+" %")+row("С интерференцией",fmt(100*o.stack,4)+" %")+
+ row("Баланс R + A + T плёнки",fmt(o.stackR+o.stack+o.stackT,7))+'<p class="desc footerline">Падающая волна задана в SiO₂. Прошедший в подложку свет исключён из генерации в канале.</p></div></div>'+
+ '<p class="desc">Оптические константы по M. A. Green (2008), 300 К. Линейная интерполяция n и k. Нажмите на график, чтобы пересчитать проект для выбранной длины волны.</p>';
+ const opts={x:"λ, нм",mark:p.lambda,height:272,pick:i=>{if(dirty)return message("Сначала рассчитайте изменённые параметры");const v={...p,lambda:data[i].x};writeForm(v,"custom");run(v)}};
+ plot("spectrum",data,"x",[S("multi","Без фазы","teal"),S("stack","С фазой","violet"),S("single","Один проход","gray",{dash:"4 3"})],{...opts,y:"Поглощение, %"});
+ const ys=[S("pairs","Выбранная модель","blue")];if(pin)ys.push(S("pairs","Сравнение","red",{data:spectrum(pin.p),dash:"5 4"}));
+ plot("quant",data,"x",ys,{...opts,y:"Пары, шт."});
+}
+function convergence(){
+ const values=[];
+ for(const [cells,refine] of [[Math.max(8,Math.floor(p.cells/2)),p.refine],[p.cells,p.refine],[Math.min(160,p.cells*2),p.refine],[Math.min(160,p.cells*2),Math.min(8,p.refine*2)]]){
+   if(values.some(a=>a.cells===cells&&a.refine===refine))continue;
+   const a=M.simulate({...p,cells,refine},{lean:true});
+   values.push({cells,refine,peak:a.peak.delta,time:a.peak.t,charge:a.charge,tail:a.last.nh,error:a.err});
+ }
+ return values;
+}
+function checkTab(){
+ const a=r.last;
+ metrics([["check","Невязка баланса",r.err,""],["grid","Шаг сетки",r.g.h*1e9,"нм"],["wave","Максимум |ψ|",r.peakPhi*1000,"мВ"],["charge","Остаток дырок",a.nh,"шт."]]);
+ $("panel").innerHTML='<div class="card"><div class="cardhead"><h2>Сходимость по пространству и времени</h2><button id="gridrun" class="primary">Проверить сетку</button></div>'+
+ '<p class="desc">Сравниваются пик, время максимума, интеграл тока и число дырок к концу окна. В последней строке по возможности дробится и шаг времени.</p>'+
+ '<div id="gridresults"></div></div><div class="twocol"><div class="card"><h2>Монте-Карло · линейный контроль</h2>'+
+ '<p class="desc" style="margin:8px 0 14px">Прямой заряд до t = '+fmt(p.delay,4)+' пс. Оба расчёта без поля фотозаряда и рекомбинации. Случайные скачки на той же сетке, непрерывное время.</p>'+
+ '<div class="fields"><label>Число историй<div class="field"><input id="count" value="'+refSize+'"></div></label><label>Начальное число<div class="field"><input id="seed" value="'+refSeed+'"></div></label></div>'+
+ '<button id="mcrun" class="primary">Запустить Монте-Карло</button><div id="mcresults"></div></div><div class="card"><h2>Контроль числа частиц</h2>'+
+ row("Макс. итераций поля",r.maxSteps)+row("Невязка поля, В",fmt(r.maxResidual,3))+row("Сгенерировано пар",fmt(a.gen,6))+row("Потери пар",fmt(a.rec,6))+row("Вышло электронов",fmt(a.extE,6))+row("Вышло дырок",fmt(a.extH,6))+row("В канале, e⁻ / h⁺",fmt(a.ne,5)+" / "+fmt(a.nh,5))+
+ '<p class="desc footerline">Для каждого знака проверяется равенство числа рождённых частиц сумме остатка, рекомбинации и отвода на контактах. Невязка нормирована на максимум из единицы и числа рождённых пар.</p></div></div>'+
+ '<div class="card"><div class="cardhead"><h2>Самосогласованный ансамбль</h2><button class="primary" id="ensrun">Рассчитать частицы</button></div><p class="desc">Число историй и начальное число берутся из полей выше. На каждом шаге обновляются заряд и потенциал. Включены парные потери. Используется выбранная настройка обратной связи.</p><div id="ensresults"></div></div>'+
+ '<div class="card"><h2>Область применения</h2><p class="explain">Оценка среднего отклика при фиксированных напряжениях. Для нескольких носителей важны флуктуации. При сильной инжекции, каналах порядка длины свободного пробега или субпикосекундном разрешении требуется кинетический расчёт. Модель не включает лавинное умножение и нагрев.</p></div>';
+ const gridShow=()=>{
+   if(!gridReport)return;
+   $("gridresults").innerHTML='<div class="scroll"><table><thead><tr><th>Ячейки</th><th>Дробление</th><th>Пик, мкА</th><th>t, пс</th><th>ΔQс, фКл</th><th>Остаток h⁺</th><th>Невязка</th></tr></thead><tbody>'+
+    gridReport.map(g=>'<tr>'+Object.values(g).map(v=>'<td>'+fmt(v,6)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+ };
+ const mcShow=()=>{
+  if(!mc)return;
+  $("mcresults").innerHTML=row("Контрольный заряд",fmt(mc.expected,5)+" фКл")+row("Монте-Карло",fmt(mc.charge,5)+" фКл")+
+   row("Полуширина 95 % (≈ 1,96 SE)",fmt(mc.stderr*1.96,4)+" фКл")+row("Число скачков",mc.hops.toLocaleString("ru-RU"))+
+   '<p class="desc footerline">Интервал отражает только статистический разброс оценки. Систематическая погрешность шага времени в него не входит.</p>';
+ };
+ gridShow();mcShow();
+ const ensShow=()=>{
+   if(!ens)return;
+   $("ensresults").innerHTML='<div class="twocol"><div class="plot" id="ensplot"></div><div>'+row("Макропар / скачков",ens.count+" / "+ens.hops.toLocaleString("ru-RU"))+
+   row("Вес макропары",fmt(ens.weight,4))+row("Баланс макрочастиц",ens.balance)+row("Электронов, МК / сетка",fmt(ens.ne,4)+" / "+fmt(r.at.ne,4))+
+   row("Дырок, МК / сетка",fmt(ens.nh,4)+" / "+fmt(r.at.nh,4))+row("Прямой заряд МК, фКл",fmt(ens.direct,5))+row("Вклад канала МК, фКл",fmt(ens.gate,5))+'</div></div>';
+   plots=[];const a=r.rows.slice(0,r.di+1),b=[{t:r.rows[0].t,qd:0},...ens.rows];
+   if(a.length>=2)plot("ensplot",a,"t",[S("qd","Сетка","teal"),S("qd","Частицы","orange",{dash:"5 4",data:b})],{x:"t, пс",y:"Прямой заряд, фКл",height:235});
+ };
+ ensShow();
+ $("ensrun").onclick=()=>{
+   try{const size=+$("count").value,seed=+$("seed").value;
+    if(!Number.isInteger(size)||size<100||size>100000||!Number.isInteger(seed)||seed<0||seed>4294967295)throw Error("Задайте от 100 до 100 000 историй и начальное число от 0 до 2³²−1.");
+    ens=M.ensemble(p,size,seed);refSeed=seed;refSize=size;ensShow()
+   }catch(e){ens=null;$("ensresults").textContent=e.message}
+ };
+ $("gridrun").onclick=()=>{try{gridReport=convergence();gridShow()}catch(e){message(e.message)}};
+ $("mcrun").onclick=()=>{
+   try{const size=+$("count").value,seed=+$("seed").value;
+    if(!Number.isInteger(size)||size<100||size>100000||!Number.isInteger(seed)||seed<0||seed>4294967295)throw Error("Число историй от 100 до 100 000, начальное число — целое от 0 до 2³²−1.");
+    mc=M.particles(p,size,seed);refSeed=seed;refSize=size;mcShow()
+   }catch(e){mc=null;$("mcresults").textContent=e.message}
+ };
+}
+function parseMeasurements(s){
+ const vals=[];
+ for(const line of s.trim().split(/\r?\n/)){
+   if(!line.trim()||line.trim().startsWith("#"))continue;
+   const cols=line.trim().split(line.includes(";")?";":line.includes("\t")?"\t":",");
+   const [x,dark]=cols.map(a=>a.trim()===""?NaN:Number(a.trim().replace(",",".")));
+   if(!vals.length&&!Number.isFinite(x)&&!Number.isFinite(dark)&&/[a-zа-я]/i.test(line))continue;
+   if(cols.length!==2||!Number.isFinite(x)||!Number.isFinite(dark)||dark<0||dark>1e9||x<-.5||x>2)throw Error("Ожидаются два столбца Uзи (−0,5…2 В) и Iс (мкА, ≥ 0).");
+   vals.push({x,dark});
+ }
+ if(vals.length>5000||vals.length<4||new Set(vals.map(v=>v.x)).size<4||!vals.some(v=>v.dark>0))throw Error("Нужны 4–5000 точек при разных Uзи и ненулевой сигнал.");
+ return vals.sort((a,b)=>a.x-b.x);
+}
+function fitData(){
+ if(dirty)return message("Сначала рассчитайте изменённые параметры");
+ if(p.vd<=0)return message("Укажите положительное напряжение стока");
+ const cost=v=>Math.sqrt(measurement.reduce((sum,d)=>sum+(Math.log10(Math.max(1e-6,M.channel(v,d.x,v.vd)))-Math.log10(Math.max(1e-6,d.dark)))**2,0)/measurement.length);
+ let best=cost(p),probe={...p},v=probe,span=1;
+ for(let j=0;j<6;j++){
+   for(let i=-12;i<=12;i++){
+     const vt=(j===0?.5:v.vt)+i*span/12;
+     if(vt<-.5||vt>1.5)continue;
+     let lo=Math.log(20),hi=Math.log(1500);
+     for(let step=0;step<24;step++){
+       let a=(2*lo+hi)/3,b=(lo+2*hi)/3;
+       if(cost({...p,vt,mu:Math.exp(a)})<cost({...p,vt,mu:Math.exp(b)}))hi=b;
+       else lo=a;
+     }
+     const c={...p,vt,mu:Math.exp((lo+hi)/2)},q=cost(c);
+     if(q<best){best=q;probe=c}
+   }
+   v=probe;span*=.14;
+ }
+ const next={...v,vt:+v.vt.toFixed(5),mu:+v.mu.toFixed(3)};
+ modal("Подбор параметров",row("Порог, В",fmt(p.vt)+" → "+fmt(next.vt,5))+row("Подвижность, см²/(В·с)",fmt(p.mu)+" → "+fmt(next.mu,5))+row("СКО log₁₀ I, декады",fmt(cost(p),4)+" → "+fmt(cost(next),4))+
+ '<p>Поиск по сетке с локальным уточнением. Нижняя граница тока в логарифме равна 1 пА. Остальные параметры фиксированы. При узком диапазоне смещений параметры могут определяться неоднозначно.</p><button id="applyfit" class="primary">Применить и пересчитать</button>');
+ $("applyfit").onclick=()=>{$("dialog").close();writeForm(next,"custom");run(next)};
+}
+function download(name,data,type){
+ const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement("a");
+ a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function saveCSV(){
+ let data;
+ if(tab==="time")data=r.rows.map(a=>({t_ps:a.t,light_rel:a.light,Id_uA:a.total,Id_dark_uA:r.dark,dI_uA:a.delta,I_direct_uA:a.direct,I_gate_uA:a.gate,
+  I_e_uA:a.ie,I_h_uA:a.ih,dI_RC_uA:a.filtered,shift_V:a.shift,N_e:a.ne,N_h:a.nh,generated:a.gen,recombined:a.rec,out_e:a.extE,out_h:a.extH,Q_direct_fC:a.qd,Q_gate_fC:a.qGate}));
+ if(tab==="iv"&&!iv)throw Error("Для экспорта требуется сошедшаяся ВАХ");
+ if(tab==="iv")data=["out","transfer"].flatMap(k=>iv[k].map(a=>({curve:k,t_ps:p.delay,Vgs_V:k==="out"?p.vg:a.x,Vds_V:k==="out"?a.x:p.vd,Id0_uA:a.dark,Id_uA:a.total,dI_uA:a.delta,I_direct_uA:a.direct,I_gate_uA:a.gate})));
+ if(tab==="space")data=profile(idx).map(a=>({t_ps:r.rows[idx].t,x_nm:a.x,dn_cm3:a.n,dp_cm3:a.h,psi_mV:a.phi,w_d:a.w}));
+ if(tab==="light")data=spectrum(p).map(a=>({lambda_nm:a.x,alpha_m_inv:a.alpha,A_pct:a.abs,single_pct:a.single,multi_pct:a.multi,stack_pct:a.stack,N_pairs:a.pairs}));
+ if(tab==="check"){gridReport??=convergence();data=gridReport.map(d=>({cells:d.cells,refine:d.refine,peak_uA:d.peak,t_peak_ps:d.time,charge_fC:d.charge,holes_end:d.tail,balance:d.error,
+  mc_count:mc?.count??"",seed:mc?.seed??"",MC_fC:mc?.charge??"",MC_SE_fC:mc?.stderr??"",linear_ref_fC:mc?.expected??"",ensemble_size:ens?.count??"",ensemble_seed:ens?.seed??"",ensemble_qd_fC:ens?.direct??"",ensemble_qg_fC:ens?.gate??""}));checkTab()}
+ const out=[Object.keys(data[0]).join(";"),...data.map(obj=>Object.values(obj).map(a=>String(a).replace(".",",")).join(";"))].join("\r\n");
+ download("MOS-"+tab+".csv","\uFEFF"+out,"text/csv;charset=utf-8");
+}
+function help(){
+ modal("Как работать с MOS Studio",'<h3>Один импульс при заданных смещениях</h3><p>Выберите пример или измените поля слева и нажмите «Рассчитать». Исток и подложка заземлены. Свет падает нормально и равномерно освещает канал. Время t = 0 соответствует центру импульса. Гауссова длительность задана на половине высоты.</p>'+
+ '<h3>Как прочитать графики</h3><p>Наведите указатель на кривую, чтобы увидеть значения. Нажмите на осциллограмму или передвиньте ползунок. Кнопка «ВАХ →» строит срез при выбранной задержке. «Сравнить» закрепляет текущий расчёт до следующего нажатия. При смене параметров фиксированная кривая показана красным пунктиром.</p>'+
+ '<h3>Что рассчитано</h3><p>Внутренний фотоэффект создаёт пары в кремнии. Решаются одномерные уравнения переноса с потоками Шарфеттера — Гуммеля и экранированное уравнение Пуассона для возмущения потенциала. Суммарный ток равен темновому току плюс прямой индуцированный ток и изменение проводимости канала. Затвор влияет на компактную модель проводимости. Обратная связь поля отключается в разделе переноса. При η = 0 отключена модуляция.</p>'+
+ '<h3>Пределы интерпретации</h3><p>Это оценочная модель при 300 К. Здесь нет зонного Монте-Карло, ударной ионизации, нагрева, оптических потерь в металле сверх заданного пропускания и явного транспорта поперёк плёнки. Пример 50 нм использует часть параметров тезисов ICMNE 2021, длительность и электрические коэффициенты заданы для исследования чувствительности. Расчёт требует калибровки по реальным данным.</p>'+
+ '<h3>Воспроизведение</h3><p>«Сохранить» записывает параметры рассчитанного режима в JSON. CSV относится к открытой вкладке и текущему режиму. Вкладка «Проверка» содержит контроль сетки и два варианта Монте-Карло — независимые истории и ансамбль с обратной связью через поле. Расчёт выполняется на вашем компьютере.</p>'+
+ '<a href="output/pdf/MOS-study.pdf" target="_blank" rel="noopener">Статья в составе комплекта</a> · <a target="_blank" rel="noopener" href="https://icmne.ftian.ru/wp-content/uploads/book_of_abstracts_2021.pdf#page=115">ICMNE 2021, с. 111</a>');
+}
+document.querySelectorAll("[data-i]").forEach(b=>b.insertAdjacentHTML("afterbegin",icon(b.dataset.i)));
+$("fields").innerHTML=groups.map(([ic,label,fields],i)=>'<details '+(i<2&&window.innerWidth>800?"open":"")+'><summary>'+icon(ic)+label+'</summary><div class="fields">'+fields.map(field).join("")+'</div></details>').join("");
+onSeg("pulse",v=>{setPulse(v);changed()});
+$("fields").oninput=changed;
+$("tabs").onclick=e=>{
+ const b=e.target.closest("[data-tab]");if(!b)return;
+ tab=b.dataset.tab;draw();
+};
+$("form").onsubmit=e=>{e.preventDefault();try{run(readForm());message("Расчёт обновлён")}catch(ex){$("error").textContent=ex.message}};
+window.addEventListener("keydown",ev=>{if(ev.ctrlKey&&ev.key==="Enter"&&!$("dialog").open){ev.preventDefault();$("form").requestSubmit()}});
+$("example").onchange=e=>selectExample(e.target.value);
+$("reset").onclick=()=>{pin=null;measurement=null;shown="delta";ivMode="full";tab="time";selectExample("base")};
+$("help").onclick=help;$("close").onclick=()=>$("dialog").close();
+$("pin").onclick=()=>{pin=pin?null:{p:{...p},r,iv};draw();if(pin)message("Кривая закреплена. Измените режим для сравнения.")};
+$("csv").onclick=()=>{try{saveCSV()}catch(e){message(e.message)}};
+$("save").onclick=()=>{
+ if(dirty)return message("Сначала рассчитайте изменённые параметры");
+ download("MOS-"+p.lambda+"nm.json",JSON.stringify({format:"MOS-Studio/1",params:p},null,2),"application/json")};
+$("open").onclick=()=>$("upload").click();
+$("upload").onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{
+   if(file.size>50000)throw Error("Файл проекта слишком велик");
+   const obj=JSON.parse(await file.text());
+   if(obj.format!=="MOS-Studio/1"||!obj.params)throw Error("Нужен проект MOS Studio версии 1");
+   const v=M.check(Object.fromEntries(Object.keys(M.defaults).map(k=>[k,obj.params[k]])));
+   run(v);writeForm(v,"custom");message("Проект открыт");
+ }catch(ex){message("Ошибка чтения проекта. "+ex.message)}finally{e.target.value=""}
+};
+$("measure").onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{if(file.size>1e6)throw Error("Слишком большой файл");measurement=parseMeasurements(await file.text());ivMode="full";tab="iv";draw()}
+ catch(ex){message(ex.message)}finally{e.target.value=""}
+};
+selectExample("base");
+</script>
+</body></html>

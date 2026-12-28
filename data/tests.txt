@@ -1,0 +1,37 @@
+✔ Input domain and profile validation (4.832ms)
+✔ Gaussian normalization, finite 1/e² radius and temporal FWHM (1.0788ms)
+✔ Sech² and top hat, annulus and anti-Gaussian normalization (1.6504ms)
+✔ Energy, average power, peak power and fluence inputs are equivalent (2.0773ms)
+✔ Focal volume geometry and NA (1.2027ms)
+✔ Closed forms for linear, two-photon and simultaneous absorption (0.3732ms)
+✔ Energy and pair balance, heating and nonnegative states in every example (911.4126ms)
+✔ Beer–Lambert law independent of waist and focus in a homogeneous stack (178.2828ms)
+✔ Only active Si attenuates in SOI, reversal does not change integrated linear absorption (122.747ms)
+✔ Weak two-photon law is quadratic in energy and inverse in width (152.9907ms)
+✔ Sub-bandgap photons in GaN at 1064 nm do not generate pairs in the one/two-photon model (22.6117ms)
+✔ Free-carrier and parasitic absorption are not assigned to pair creation (175.7866ms)
+✔ Axisymmetric projection and two directional diffusion operators conserve integrals (4.2712ms)
+✔ Recombination and recovery limiting cases (0.1891ms)
+✔ No pulse and complete reflection leave the electrical state unchanged (103.4055ms)
+✔ Dark threshold response to sheet charge and oxide thickness (0.3497ms)
+✔ HEMT charge control at zero bias and monotone IV (113.0674ms)
+✔ Manual defect sheet changes charge and mobility independently of laser energy (51.1481ms)
+✔ IGBT plasma balance, voltage inversion and turn-off (36.457ms)
+✔ Uniform drift layer, zero extraction and analytical storage J × η × τ (21.8717ms)
+✔ Depth and pulse-duration endpoints, back side coordinate convention (96.2619ms)
+✔ Statistical optical control of TPA (61.611ms)
+✔ Fit recovers input parameters and rejects inconsistent data (2.3984ms)
+✔ Sweep bounds and impossible target (1.1861ms)
+✔ Two sub-gap photons store the full band gap in a newly created pair (27.9597ms)
+✔ Piecewise linear external sheet is integrated over finite-volume cells (59.5595ms)
+✔ Terminal injection split conserves ambipolar current for both limiting cases (104.3009ms)
+✔ Thick drift region with weak injection is flagged (28.3592ms)
+✔ Cartesian matrix preserves both independent controls and rejects alias axes (1.8465ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2451.5283

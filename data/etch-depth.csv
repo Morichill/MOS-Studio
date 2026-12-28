@@ -1,0 +1,5 @@
+lambda_nm,width_ps,F_J_cm2,lower_nm,upper_nm,kind
+343,3,2.1,70,130,"bracket"
+515,3,1.2,120,240,"bracket"
+1030,3,0.86,,210,"upper"
+532,100000,20,1800,2700,"external"

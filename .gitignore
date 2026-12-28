@@ -1,0 +1,16 @@
+node_modules/
+.build/
+dist/
+.work/
+*.log
+*.user
+*.bak
+*.tmp
+.env
+.env.*
+*.pfx
+*.pem
+.vscode/
+.DS_Store
+Thumbs.db
+
