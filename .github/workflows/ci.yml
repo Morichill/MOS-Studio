@@ -1,0 +1,39 @@
+name: MOS Studio verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      MOS_SHOTS: .build/shots
+      CHANNEL: msedge
+    steps:
+      - name: Fetch source
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - name: Configure Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Verify published installer digest
+        shell: pwsh
+        run: |
+          $expected = (Get-Content downloads/SHA256SUMS.txt -Raw).Split(' ')[0]
+          if ((Get-FileHash downloads/MOS-Studio-2.2.0.msi).Hash -ne $expected) { throw 'MSI digest mismatch' }
+      - run: npm run build
+      - run: git diff --exit-code -- MOS-Studio-2.html src/constants.js
+      - run: npm test
+      - run: npm run test:ui
+      - run: npm run study
+      - run: node tests/repro.cjs
+      - run: npm run docs
+      - name: Build and verify fresh MSI on disposable runner
+        shell: pwsh
+        run: |
+          ./installer/build.ps1
+          ./tests/installer.ps1
