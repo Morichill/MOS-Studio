@@ -49,9 +49,9 @@ function warnings(r){
    else if(z.na>.65*b.n)warn("paraxialB","Проверьте параксиальное приближение для B.",2);
    if(p.focusB<0||p.focusB>p.depth)warn("outsideB","Фокус B вне образца. Учитывается распространение в пределах расчётной толщины.");
    if(Math.min(p.width,p.widthB)<=1&&p.width>1)warn("shortB","Для кратковременного отклика B существенна неравновесная кинетика носителей.");
-   if(p.energy*p.energyB>0&&Math.abs(p.delayB)<Math.hypot(p.width,p.widthB))warn("coincident","Пики перекрываются. Складываются интенсивности, фаза и поляризация пары не моделируются. Подавление записи из рис. 3e этим расчётом не предсказывается.",2);
+   if(p.energy*p.energyB>0&&Math.abs(p.delayB)<Math.hypot(p.width,p.widthB))warn("coincident","Пики перекрываются. Складываются интенсивности, фаза и поляризация пары не моделируются. Граница записи по рис. 3e независимо проверяется в разделе «Подавление».",2);
    if(p.rep*1e-6*(b.pair.right-b.pair.left)>=1&&p.pulses>1)warn("pairPeriod","Следующая пара перекрывает текущее временное окно возбуждения.",3);
-   if(p.pairLaw==="wang")warn("wang","Оптическая плазма следует квадратичному закону распада с эффективным γ. Друде и приближённая ионизация не описывают движущуюся отражающую границу. Применимость проверяйте по сеткам.");
+   if(p.pairLaw==="wang"&&p.frontModel==="off")warn("wang","Оптическая плазма следует квадратичному закону распада с эффективным γ. Друде и приближённая ионизация не описывают движущуюся отражающую границу. Применимость проверяйте по сеткам.");
    if(["manual","measured"].includes(p.damage))warn("fixedLayer","Заданный профиль Nₜ сохраняется при изменении пучков. Для зависимости от энергии выберите в «Дефектах» закон образования центров.");
  }
  if(r.phase.wave){
@@ -60,9 +60,12 @@ function warnings(r){
  }else if(Math.max(r.phase.kerr,r.phase.drude)>.5)warn("phase-path","Набег нелинейной фазы существенен. Для гауссова пучка в Si сравните с волновой моделью.",2);
  if(p.damage==="yield")warn("yield","Коэффициент Y требует независимых данных по активным центрам. Вероятность структурного изменения по микроскопии не задаёт Y.");
  if(b.alpha>0&&b.ev<b.m.gap)warn("tail","При подзонном однофотонном поглощении энергия пары ограничена энергией одного фотона для обоих каналов. Проверьте долю паразитного поглощения.",2);
- if(peaks.tMax.peak+p.T0>=b.m.warn)warn("phase",b.key==="gan"?"Температура вышла за выбранную область модели GaN. Декомпозиция не рассчитывается.":"Температура достигла области плавления. Фазовый переход и абляция не описаны. Результаты после нагрева недостоверны.",3);
+ if(r.pair&&p.frontModel!=="off")warn("front","Оптический профиль заморожен на шаге. Плоские слои не учитывают поперечное рассеяние обратной волны. Пороговая оценка выделена в отдельный опыт.",2);
+ if(r.fusion&&r.fusion.limitTime!==null)warn("hot-limit","Достигнут предел жидкой фазы (3505 К). Испарение, кавитация и движение вещества не решены. Числа после этого момента — диагностика.",3);
+ else if(r.fusion&&r.fusion.maxVolume>0)warn("fusion","Достигнуто плавление. Доля затвердевшего вещества не даёт долю аморфной фазы или число ловушек. Электрический отклик требует калибровки.",2);
+ else if(peaks.tMax.peak+p.T0>=b.m.warn)warn("phase",b.key==="gan"?"Температура вышла за выбранную область модели GaN. Декомпозиция не рассчитывается.":"Температура достигла области плавления. Фазовый переход и абляция не описаны. Результаты после нагрева недостоверны.",3);
  else if(peaks.tMax.peak>150)warn("heating","Нагрев выше 150 К. Нужны температурные зависимости оптики, теплопроводности и запрещённой зоны.",2);
- if(b.key==="si"&&p.lambda>=1200&&peaks.nMax.peak>=1e20)warn("critical","Сильная ионизация Si. Возмущительная поправка Друде, постоянные оптические параметры и отсутствие отражения от плазмы исключают количественный прогноз.",3);
+ if(b.key==="si"&&p.lambda>=1200&&peaks.nMax.peak>=1e20)warn("critical",r.pair&&p.frontModel!=="off"?"Сильная ионизация Si. Локальная оптика, равновесные свойства и параксиальное приближение требуют независимой проверки.":"Сильная ионизация Si. Возмущительная поправка Друде, постоянные оптические параметры и отсутствие отражения от плазмы исключают количественный прогноз.",3);
  if(peaks.nMax.peak>1e19)warn("plasma","Плотность пар превышает 10¹⁹ см⁻³. Вырождение, экранирование, изменение отражения и плазменная расфокусировка могут изменить результат.",2);
  if(b.na>b.n)warn("angle","Указанная перетяжка требует NA выше показателя преломления. Параксиальная модель неприменима.",3);
  else if(b.na>.65*b.n)warn("paraxial","Велик угол сходимости. Уточните векторную дифракцию, рефракцию и сферическую аберрацию.",2);
@@ -141,6 +144,15 @@ function summary(r){
      mixedTPA_pJ:1e12*a.crossTPA,plasmaAbs_pJ:1e12*a.plasmaAbs,secondary_pairs:a.impactPairs,
      law:p.pairLaw,gamma_cm3_s:p.pairLaw==="wang"?p.gammaPair:null,impact_fraction:p.pairLaw==="wang"?p.ionShare:null,
      balanceA:a.A.error,balanceB:a.B.error,splitError:check.budgetAB});
+ }
+ if(r.pair&&p.frontModel!=="off"){
+   const f=r.fusion,d=r.pair;
+   Object.assign(s,{frontModel:p.frontModel,meltOptics:f?p.meltOptics:null,
+    reflectedA_pJ:d.A.reflected*1e12,reflectedB_pJ:d.B.reflected*1e12,reflected_pJ:d.reflected*1e12,
+    liquidAbs_nJ:d.liquidAbs*1e9,enz_cm3:d.enz*1e-6,
+    hPeak_J_cm3:k.enthalpy?.peak??null,zH_um:k.enthalpy?.z??null,
+    meltMax:k.melt?.peak??null,meltEnd:k.liquid?.peak??null,volume_um3:f?.maxVolume??null,
+    tMelt_ps:f?.meltStart??null,tLimit_ps:f?.limitTime??null,liquidTime_ps:k.liquidTime?.peak??null});
  }
  return s;
 }

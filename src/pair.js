@@ -89,6 +89,7 @@ function sections(g,b1,b2){
 function make(p,b,g,time){
  const pb=second(p),bb=L.beam(pb),n=g.rays,k0=2*pi/(p.lambda*1e-9);
  const plasma=drude(p,b),wang=p.pairLaw==="wang";
+ const front=p.frontModel!=="off"?root.SiFront.scatter(p,b,g):null;
  const linearDrude=q*q/(2*b.n*e0*(k0*c)**2*(9.1093837e-31/(1/.26+1/.39)));
  const slabs=sections(g,b,bb);
  const tags=vec(g.k),birthA=vec(g.k),energyA=vec(g.k),energyB=vec(g.k),fromA=vec(g.k),fromB=vec(g.k);
@@ -96,10 +97,10 @@ function make(p,b,g,time){
    prob:L.radialWeights(g,beam,pr),
    wave:pr.propagation==="wave"?root.Wave.lens(pr,beam,g):null,
    power:vec(n),I:vec(n+1),exit:vec(n+1),phase:vec(n+1),
-   injected:0,out:0,loss:0
+   injected:0,out:0,loss:0,back:0,returned:0
  });
  const A=path(p,b),B=path(pb,bb);
- const state={energyA,energyB,fromA,fromB,impactPairs:0,crossTPA:0,plasmaAbs:0,writeOnSeed:0,seedOnWrite:0};
+ const state={liquidAbs:0,energyA,energyB,fromA,fromB,impactPairs:0,crossTPA:0,plasmaAbs:0,writeOnSeed:0,seedOnWrite:0};
  const phase={kerr:0,drude:0,wave:A.wave?{edgeFraction:0,maxPhaseStep:0,peakTransmission:0}:null};
  function start(u,power,dt){
    u.injected+=power*dt;
@@ -119,24 +120,30 @@ function make(p,b,g,time){
    }
    u.wave?.half(i,u.power);
  }
- function step(s,dt,density,dN,dU,F){
+ function step(s,dt,density,dN,dU,F,liquid){
+   A.returned=B.returned=0;
    birthA.fill(0);
    let one=0,two=0,passive=0,generated=0,transmitted=0,kerr=0,index=0;
    const aIn=time.A[s]*b.eff,bIn=time.B[s]*b.eff;
    if(aIn+bIn>0){
+     if(front)front.update(density,liquid);
      start(A,aIn,dt);start(B,bIn,dt);
      for(let i=0;i<g.nz;i++){
        const m=slabs[i],dz=g.dz[i];
        before(A,i,m.h1);before(B,i,m.h2);
        for(let j=0;j<m.area.length;j++){
          const ia=m.a[j],ib=m.b[j],idx=m.cell[j],area=m.area[j];
-         const a=A.I[ia],w=B.I[ib],I=a+w;
+         const a=A.I[ia],w=B.I[ib],raw=a+w;
+         if(!(raw>0))continue;
+         const si=g.active[i],nc=density[idx],ra=a/raw,rb=w/raw;
+         const R=front?front.R[idx]:0,I=raw*(1-R);
+         if(R){A.returned+=a*R*area;B.returned+=w*R*area}
          if(!(I>0))continue;
-         const si=g.active[i],nc=density[idx],ra=a/I,rb=w/I;
-         const optical=wang&&nc>0?plasma(nc):null;
-         const dn=optical?optical.index:-linearDrude*nc,fc=optical?optical.alpha:p.fca*1e-4*nc;
+         const optical=!front&&wang&&nc>0?plasma(nc):null;
+         const dn=front?front.n[idx]-b.n:optical?optical.index:-linearDrude*nc;
+         const fc=front?front.att[idx]:optical?optical.alpha:p.fca*1e-4*nc;
          const alpha=si*(b.alpha+p.parasitic*100+fc);
-         const [exit,lin,tpa]=L.attenuation(I,alpha,si*b.beta,dz);
+         const [exit,lin,tpa]=L.attenuation(I,alpha,si*b.beta*(liquid&&p.meltOptics==="liquid"?1-liquid[idx]:1),dz);
          const angle=si*k0*dz*(p.kerr*1e-4*(I+exit)*.5+dn);
          if(!j&&si){kerr+=k0*dz*p.kerr*1e-4*I;index+=k0*dz*Math.abs(dn)}
          const oa=ra*exit*area,ob=rb*exit*area;
@@ -144,7 +151,9 @@ function make(p,b,g,time){
          A.phase[ia]+=oa*angle;B.phase[ib]+=ob*angle;
          if(phase.wave&&I>0)phase.wave.maxPhaseStep=Math.max(phase.wave.maxPhaseStep,Math.abs(angle));
          const dE=area*dt,du=(lin+tpa)*dE,eg=alpha?lin*dE*b.alpha/alpha:0,ee=tpa*dE;
-         const fca=alpha?lin*dE*fc/alpha:0;
+         const plasmaLoss=alpha?lin*dE*fc/alpha:0;
+         const fca=front?plasmaLoss*front.share[idx]:plasmaLoss;
+         state.liquidAbs+=plasmaLoss-fca;
          const induced=wang?p.ionShare*fca*Math.max(0,1-nc/5e28)/(1.5*b.m.gap*q):0;
          const pairs=(eg+.5*ee)/b.photon+induced;
          const inv=1/g.volume[idx],fa=nc>0?clip(tags[idx]/nc,0,1):0;
@@ -161,6 +170,7 @@ function make(p,b,g,time){
        after(A,i);after(B,i);
      }
      for(const u of [A,B]){
+       u.back+=u.returned*dt;
        for(let j=0;j<n;j++){u.out+=u.power[j]*dt;transmitted+=u.power[j]*dt}
        if(u.wave)for(const key of Object.keys(phase.wave))phase.wave[key]=Math.max(phase.wave[key],u.wave.stats[key]);
      }
@@ -170,10 +180,10 @@ function make(p,b,g,time){
  }
  function finish(){
    for(const v of [energyA,energyB,fromA,fromB])for(let i=0;i<v.length;i++)v[i]*=1e-6;
-   const stats=u=>({entered:u.injected,absorbed:u.loss,transmitted:u.out,error:Math.abs(u.injected-u.loss-u.out)/Math.max(1e-40,u.injected)});
-   return {...state,A:stats(A),B:stats(B),zA:L.peakZone(g,energyA).z,zB:L.peakZone(g,energyB).z,zBA:L.peakZone(g,fromA).z};
+   const stats=u=>({entered:u.injected,absorbed:u.loss,transmitted:u.out,reflected:u.back,error:Math.abs(u.injected-u.loss-u.out-u.back)/Math.max(1e-40,u.injected)});
+   return {...state,reflected:A.back+B.back,enz:front?.enz,A:stats(A),B:stats(B),zA:L.peakZone(g,energyA).z,zB:L.peakZone(g,energyB).z,zBA:L.peakZone(g,fromA).z};
  }
- return {step,phase,tags,birthA,finish};
+ return {step,phase,tags,birthA,finish,returned:()=>({returnA:A.returned,returnB:B.returned})};
 }
 root.PulsePair={at,beam,second,timeline,decay,drude,make};
 if(typeof module!=="undefined")module.exports=root.PulsePair;

@@ -1,0 +1,1 @@
+955a50ab5f4ff7120e7c194d0a42c0ac22be1867492ba104ecf9b2bd7597b345  MOS-Studio-2.3.0.msi

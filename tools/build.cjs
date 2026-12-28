@@ -12,7 +12,7 @@ for(const [k,file] of Object.entries(sources)){
 }
 fs.writeFileSync("src/constants.js","// Optical constants from refractiveindex.info (CC0), wavelengths nm. See source/.\nglobalThis.OpticalData="+JSON.stringify(table)+";\n");
 if(!fs.existsSync("src/main.html"))process.exit(0);
-const core=["constants","silicon","solver","physics","mos","wave","pair","plasma","device","experiment","research","evidence"].map(f=>read("src/"+f+".js")).join("\n");
+const core=["constants","silicon","solver","physics","mos","wave","front","pair","plasma","device","experiment","research","evidence"].map(f=>read("src/"+f+".js")).join("\n");
 const ui=["plots","panels","lab","silab","dual","ui"].map(f=>read("src/"+f+".js")).join("\n");
 const html=read("src/main.html").replace("/*STYLES*/",()=>read("src/style.css")+"\n"+read("src/design.css"))
  .replace("/*ENGINE*/",()=>core).replace("/*APPLICATION*/",()=>ui);

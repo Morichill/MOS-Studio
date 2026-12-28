@@ -115,7 +115,7 @@ test("Archived projects load with backward-compatible model defaults",()=>{
  for(const f of fs.readdirSync(dir).filter(f=>f.endsWith(".json"))){
    const file=JSON.parse(fs.readFileSync(path.join(dir,f),"utf8"));
    const p=L.validate({...L.defaults,...file.params});
-   if(!["2.2","2.3"].includes(file.version))A.equal(p.mosModel,"compact");
+   if(!["2.2","2.3","2.4"].includes(file.version))A.equal(p.mosModel,"compact");
  }
 });
 test("Gaussian analytical control excludes the buried oxide",()=>{

@@ -18,7 +18,7 @@ if (!$WixDir) {
     Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
 }
 $WixDir = (Resolve-Path -LiteralPath $WixDir).Path
-$version = '2.3.0'
+$version = '2.4.0'
 $msi = Join-Path $out "MOS-Studio-$version.msi"
 # Per-user component identity follows the installed relative path.
 function Get-ComponentId([string]$Relative) {
@@ -33,7 +33,9 @@ $groups = [ordered]@{
     'INSTALLDIR' = @('MOS-Studio-2.html')
     'DataDir' = @('data\rev23.json','data\wang-focus.csv','data\wang-limit.csv',
         'data\pair-control.csv','data\pair-depth.csv','data\pair-iv.csv','data\pair-delay.csv',
-        'data\pair-focus.csv','data\pair-mesh.csv','data\pair-variants.csv')
+        'data\pair-focus.csv','data\pair-mesh.csv','data\pair-variants.csv',
+        'data\rev24.json','data\front-axis.csv','data\front-time.csv','data\front-cycle.csv','data\front-cooling.csv',
+        'data\front-delay.csv','data\front-variants.csv','data\split-delay.csv','data\split-variants.csv','data\split-bounds.csv')
     'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf')
     'ExamplesDir' = @(Get-ChildItem (Join-Path $root 'examples') -File | Where-Object Extension -In '.json','.csv' | Sort-Object Name | ForEach-Object {'examples\'+$_.Name})
     'LegacyDir' = @('legacy\MOS-Studio.html')
@@ -60,7 +62,7 @@ foreach ($group in $groups.GetEnumerator()) {
 }
 $xml = @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-<Product Id="DAE1EF32-9BAA-4E0C-8BA7-8BCD3BC9C741" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
+<Product Id="9CE7B7B6-2D77-4842-A2AA-CB986DFD072F" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
  <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="MOS Studio $version - offline silicon simulator"/>
  <MajorUpgrade DowngradeErrorMessage="A newer MOS Studio is already installed."/>
  <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>

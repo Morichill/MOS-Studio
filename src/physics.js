@@ -18,6 +18,7 @@ const devices={
  igbt:{label:"IGBT · Si",mat:"si"}
 };
 const defaults={
+ frontModel:"off",meltOptics:"liquid",thSeed:345,thBare:625,siteMix:0,
  energyB:.24,widthB:10,delayB:20,focusB:.12,waistB:.72,pairLaw:"abc",gammaPair:1.7e-9,ionShare:0,
  propagation:"rays",mosModel:"compact",backBias:0,deltaOx:0,oxidePos:0,dit0:0,deltaDit:0,fieldScale:1.5,interfaceScale:1e12,bodyMode:"tied",bodyTime:1000,bodyGain:2,collectionTime:18,collectionBias:.13,stableYield:0,satWidth:11,satContrast:.01,satDelay:10,kerr:4.5e-14,
  type:"mos",lambda:532,width:2,pulse:"gauss",separation:2,shape:"gauss",order:4,
@@ -44,6 +45,8 @@ const presetChanges={
  wangPair:{type:"mos",mosModel:"poisson",stack:"bulk",propagation:"wave",pulse:"pair",pairLaw:"wang",lambda:1550,depth:550,
    focus:300,focusB:295,energy:140,energyB:400,width:.2,widthB:10,delayB:20,waist:.58045,waistB:.58045,probeZ:295,
    vg:.7,vd:.05,vgMax:1.3,vdMax:1.2,L:1,W:3,tox:5,dit0:2e10,damage:"off",pulses:1,rep:.001,tail:1500,delay:20,quality:1},
+ meltCycle:{type:"mos",energy:0,energyB:36,widthB:40,frontModel:"coupled",depth:20,focus:10,focusB:10,probeZ:10,propagation:"rays",tail:2500,delayB:-2},
+ wangFront:{type:"mos",frontModel:"coupled",focusB:300,probeZ:300,energyB:700,delayB:-2,tail:10000},
  mos:{},
  mos1550:{type:"mos",propagation:"wave",mosModel:"poisson",stack:"soi",lambda:1550,source:"back",depth:40,film:120,box:145,focus:39.94,probeZ:39.94,energy:.035,width:.43,waist:1.63,L:.6,W:3,vg:.65,vd:.5,vgMin:-.2,vgMax:1.3,vdMax:1.2,NA:8e16,tox:6,dit0:2e10,bodyMode:"floating",bodyTime:1500,bodyGain:3,collection:.4,photoDepth:.18,tau:5,tail:15000,fca:1.45e-17,activeR:.75},
  mosVolume:{type:"mos",propagation:"wave",mosModel:"poisson",stack:"bulk",lambda:1550,depth:25,focus:.06,probeZ:.06,waist:.9,energy:.15,width:.8,pulse:"satellite",satContrast:.015,satDelay:10,fca:1.45e-17,damage:"yield",stableYield:1e-4,pulses:100,rep:.01,gateDepth:20,activeR:.5,photoDepth:.3,vg:.65,vd:.5,vgMax:1.3,L:.6,W:3,dit0:2e10,tau:5,tail:6000},
@@ -65,9 +68,10 @@ const presetChanges={
 function preset(name="mos"){
  const v=presetChanges[name];if(!v)throw Error("Нет такого примера");
  const type=v.type||"mos",mat=materials[devices[type].mat];
- return {...defaults,profile:[],K:mat.k,Cvol:mat.C/1e6,ep:mat.tep,D:mat.D,B:mat.B,auger:mat.Ca,...presetChanges[type],...v};
+ return {...defaults,profile:[],K:mat.k,Cvol:mat.C/1e6,ep:mat.tep,D:mat.D,B:mat.B,auger:mat.Ca,...presetChanges[type],...(["wangFront","meltCycle"].includes(name)?presetChanges.wangPair:{}),...v};
 }
 const limits={
+ thSeed:[.001,1e7],thBare:[.001,1e7],siteMix:[0,1],
  energyB:[0,1e7],widthB:[.19,10000],delayB:[-1e5,1e5],focusB:[-500,1000],waistB:[.04,1000],gammaPair:[0,1e-5],ionShare:[0,1],
  backBias:[-10,10],deltaOx:[-1e13,1e13],oxidePos:[0,1],dit0:[0,1e14],deltaDit:[-1e14,1e14],fieldScale:[.001,1e5],interfaceScale:[1e9,1e16],
  bodyTime:[.1,1e8],bodyGain:[0,1e4],collectionTime:[.01,1e7],collectionBias:[.001,100],stableYield:[0,1],satWidth:[.2,10000],satContrast:[0,1],satDelay:[-100000,100000],kerr:[0,1e-10],
@@ -84,7 +88,7 @@ const limits={
  pulses:[1,1e9],Us:[1e-8,1e7],exponent:[.5,8],ceiling:[0,1e22],activation:[.01,6],freq:[1e6,1e16],retention:[0,1],
  manualZ:[0,1000],manualSigma:[.0005,250],manualN:[0,1e22],scatter:[1e10,1e23],charge:[-1,1],sigma:[0,1e-10],thvel:[1e4,1e9],tmob:[0,4],contact:[0,1e4],rc:[0,1e8],bulkMu:[1,2000],bulkMup:[1,1000],offExtract:[0,1e6],quality:[1,3],tail:[.1,1e8],delay:[-100000,1e8]
 };
-const enums={pairLaw:["wang","abc"],propagation:["rays","wave"],mosModel:["compact","poisson"],bodyMode:["tied","floating"],recombBase:["srh","abc"],solver:["classic","fv"],type:Object.keys(devices),shape:["gauss","ring","super","flat","inverse"],pulse:["gauss","sech","rect","double","satellite","pair"],
+const enums={frontModel:["off","reflect","heat","coupled"],meltOptics:["solid","liquid"],pairLaw:["wang","abc"],propagation:["rays","wave"],mosModel:["compact","poisson"],bodyMode:["tied","floating"],recombBase:["srh","abc"],solver:["classic","fv"],type:Object.keys(devices),shape:["gauss","ring","super","flat","inverse"],pulse:["gauss","sech","rect","double","satellite","pair"],
  input:["energy","peak","average","fluence"],stack:["soi","bulk"],focusMode:["waist","na"],damage:["off","yield","dose","thermal","manual","measured","addedRate"],source:["front","back"]};
 function validate(p){
  for(const [k,[a,b]] of Object.entries(limits)){
@@ -92,6 +96,7 @@ function validate(p){
  }
  for(const [k,keys] of Object.entries(enums))if(!keys.includes(p[k]))throw Error("Неизвестный параметр "+k);
  if(p.pulse==="pair"){
+  if(p.frontModel!=="off"&&(p.pairLaw!=="wang"||p.stack!=="bulk"||p.T0<298||p.lambda<1200||p.lambda>1600))throw Error("Фронт и плавление доступны для объёмного Si, Друде, 1200…1600 нм и T₀ ≥ 298 К.");
   if(p.type!=="mos"||p.input!=="energy")throw Error("Для двух фокусов выберите МОП Si и задание энергий A и B.");
   if(p.pairLaw==="wang"&&p.lambda<1200)throw Error("Режим Друде для пары рассчитан на ИК ≥ 1200 нм. Для других длин волн выберите обычную кинетику.");
  }else if(p.width<.2)throw Error("Минимальная ширина 200 фс. Для пары Wang доступно 190 фс.");
@@ -457,6 +462,7 @@ function simulate(p){
  const wang=dual&&p.pairLaw==="wang";
  const {nr,nz,k,rays,dz,volume,cv}=g, {layers,prob}=geometry;
  const pairOp=operator(g,false,p),heatOp=operator(g,true,p);
+ const thermal=dual&&["heat","coupled"].includes(p.frontModel)?root.SiFront.thermal(p,g,heatOp):null;
  const heat=vec(k),hot=vec(k),n=vec(k),nMax=vec(k),tMax=vec(k),absorbed=vec(k),pairs=vec(k),
        hazard=vec(k),tmp=vec(k),deltaU=vec(k),deltaN=vec(k),light=vec(rays),F=vec(k),trap=vec(k);
  const coeffB=p.B*1e-6, coeffC=p.auger*1e-12, A=1/(p.tau*1e-9),cool=p.ep*1e-12;
@@ -473,13 +479,15 @@ function simulate(p){
  const drudeFactor=q*q/(2*b.n*e0*(waveNumber*c)**2*mReduced);
  initial.injected=0;
  if(dual)Object.assign(initial,{powerA:0,powerB:0,pairsA:0,pairsB:0});
+ if(thermal)Object.assign(initial,{volume_um3:0,liquidPeak:0});
+ if(dual&&p.frontModel!=="off")Object.assign(initial,{returnA:0,returnB:0});
  signal.push(initial);
  for(let s=1;s<ts.length;s++){
    const dt=(ts[s]-ts[s-1])*1e-12, input=dual?time.A[s]+time.B[s]:b.energy*pulse[s]/integral;
    let kerrPhase=0,drudePhase=0,injected=0;
    deltaN.fill(0);deltaU.fill(0);
    if(dual){
-     const add=dual.step(s,dt,n,deltaN,deltaU,F);
+     const add=dual.step(s,dt,n,deltaN,deltaU,F,thermal?.liquid);
      one+=add.one;two+=add.two;passive+=add.passive;
      generated+=add.generated;transmitted+=add.transmitted;
    }else if(input>0){
@@ -528,7 +536,9 @@ function simulate(p){
      const rad=wang?0:Math.min(recombined,coeffB*after*after*dt)*p.radEscape;
      const excitation=Math.max(0,deltaU[a]-Eg*deltaN[a]);
      const next=hot[a]*e+excitation*hotShare;
-     heat[a]+=(hot[a]+excitation-next+(recombined-rad)*Eg)/cv[iz];
+     const release=hot[a]+excitation-next+(recombined-rad)*Eg;
+     if(thermal)thermal.H[a]+=release;
+     else heat[a]+=release/cv[iz];
      hot[a]=next;absorbed[a]+=deltaU[a];pairs[a]+=deltaN[a];n[a]=after;
      escaped+=rad*Eg*volume[a];lossN+=recombined*volume[a];
    }
@@ -536,7 +546,8 @@ function simulate(p){
      transport(n,g,pairOp,dt,tmp);
      if(dual)transport(dual.tags,g,pairOp,dt,tmp);
    }
-   transport(heat,g,heatOp,dt,tmp);
+   const change=thermal?thermal.advance(dt,heat,ts[s]):null;
+   if(!thermal)transport(heat,g,heatOp,dt,tmp);
    let countA=0,ng=0,Tch=0,nsheet=0,filled=0,TP=0,NP=0,count=0,lattice=0,nonthermal=0;
    for(let i=0;i<nz;i++){
      let ni=0,ti=0,fi=0;
@@ -550,12 +561,13 @@ function simulate(p){
        trap[a]+=(capt/rate-trap[a])*(-Math.expm1(-dt*rate));
        if(dual)countA+=dual.tags[a]*volume[a];
        ni+=density*g.fraction[j];ti+=temp*g.fraction[j];fi+=trap[a]*g.fraction[j];
-       count+=density*volume[a];lattice+=temp*volume[a]*cv[i];nonthermal+=hot[a]*volume[a];
+       count+=density*volume[a];lattice+=thermal?thermal.H[a]*volume[a]:temp*volume[a]*cv[i];nonthermal+=hot[a]*volume[a];
        outHeat+=dt*heatOp.sink[i]*temp*cv[i]*volume[a];
      }
      ng+=ni*g.gate[i];Tch+=ti*g.gate[i];filled+=fi*g.gate[i];nsheet+=ni*g.read[i];
    }
    signal.push({t:ts[s],power:input,injected,T:p.T0+(probeIn?heat[probe]:0),Tmax:p.T0+TP,N:probeIn?n[probe]*1e-6:0,Nmax:NP*1e-6,
+    ...change,...(dual&&p.frontModel!=="off"?dual.returned():{}),
     ...(dual?{powerA:time.A[s],powerB:time.B[s],pairsA:countA,pairsB:Math.max(0,count-countA)}:{}),
     Ntotal:count,Tch:p.T0+Tch,ng:ng*1e-6,nsheet:nsheet*1e-4,filled,emitted:escaped*1e9,sink:outHeat*1e9,
     hot:nonthermal*1e9,light:pulse[s],stored:count*Eg*1e9,lattice:lattice*1e9});
@@ -585,24 +597,25 @@ function simulate(p){
    for(let i=0;i<nz;i++){depth[i]=0;for(let j=0;j<nr;j++)depth[i]+=weights[j]*Nt[i*nr+j]}
  }
  if(["measured","manual"].includes(p.damage))for(let i=0;i<nz;i++)depth[i]=Nt[i*nr];
- const U=one+two+passive,end=signal.at(-1);
+ const U=one+two+passive,end=signal.at(-1),pair=dual?.finish(),fusion=thermal?.finish();
  const check={
-   optical:Math.abs(b.eff*b.energy-transmitted-U)/Math.max(1e-40,b.eff*b.energy),
+   optical:Math.abs(b.eff*b.energy-transmitted-U-(pair?.reflected||0))/Math.max(1e-40,b.eff*b.energy),
    thermal:Math.abs(U-(end.stored+end.lattice+end.hot+end.emitted+end.sink)*1e-9)/Math.max(1e-40,U),
    carriers:Math.abs(generated-lossN-end.Ntotal)/Math.max(1,generated)
  };
- const pair=dual?.finish();
+
  if(pair){
    check.armA=pair.A.error;check.armB=pair.B.error;
    check.budgetAB=Math.abs(U-pair.A.absorbed-pair.B.absorbed)/Math.max(U,1e-40);
  }
  const field={absorbed,F,pairs,nMax,tMax,Nt};
  if(pair)Object.assign(field,{doseA:pair.energyA,doseB:pair.energyB,crossBA:pair.fromA,crossAB:pair.fromB});
+ if(fusion)Object.assign(field,fusion.fields);
  const peaks=Object.fromEntries(Object.entries(field).map(([name,map])=>[name,peakZone(g,map)]));
  if(!Number.isFinite(end.Tmax+check.thermal+check.optical+check.carriers))throw Error("Численное переполнение. Проверьте величины и единицы входных параметров.");
- return {p,b,g,signal,phase,pair,field,peaks,depth,check,probe,probeIn,absorbed:U,one,two,passive,transmitted,escaped,outHeat,lossN,generated};
+ return {p,b,g,signal,phase,pair,fusion,field,peaks,depth,check,probe,probeIn,absorbed:U,one,two,passive,transmitted,escaped,outHeat,lossN,generated};
 }
 root.Laser={q,h,c,e0,kB,pi,vec,sq,clip,materials,devices,defaults,preset,presetChanges,limits,enums,validate,interpolate,
  optical,beam,spatial,temporal,mesh,rayGeometry,radialWeights,attenuation,timeline,operator,transport,recombine,intersection,maximum,locate,average,averaged,sumVolume,exposed,defect,peakZone,simulate};
-if(typeof module!=="undefined"){module.exports=root.Laser;require("./mos.js");require("./wave.js");require("./pair.js")}
+if(typeof module!=="undefined"){module.exports=root.Laser;require("./mos.js");require("./wave.js");require("./front.js");require("./pair.js")}
 })(globalThis);

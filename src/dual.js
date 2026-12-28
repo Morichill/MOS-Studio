@@ -12,12 +12,12 @@ function pairAxis(r){
 }
 function dualPanel(r){
  const {p,b,pair:d,electrical:e}=r,s=X.summary(r),{A,B}=b.pair;
- const labels={pulses:"Импульсы",effect:"Глубина и ВАХ",balance:"Баланс",evidence:"Wang 2025"};
+ const labels={pulses:"Импульсы",effect:"Глубина и ВАХ",balance:"Баланс",front:"Фронт и фазы",split:"Подавление",evidence:"Wang 2025"};
  const bar='<div class="labbar"><div class="seg">'+Object.entries(labels).map(([k,t])=>'<button class="'+(k===pairMode?"active":"")+'" data-dual="'+k+'">'+t+'</button>').join("")+'</div>'+btn("goPairSeries","Серия по задержке")+btn("goPairMap","Карта","primary")+'</div>';
  const make=body=>{
     panel(bar+body);
     document.querySelectorAll("[data-dual]").forEach(b=>b.onclick=()=>{pairMode=b.dataset.dual;draw();$("main").scrollTop=0});
-    $("goPairSeries").onclick=()=>{view.seriesKey="delayB";view.settings=null;view.bSettings=null;view.second="";scan=null;view.y=p.damage==="off"?"BA_pJ":"zNt_um";tab="series";draw();$("main").scrollTop=0};
+    $("goPairSeries").onclick=()=>{view.seriesKey="delayB";view.settings=null;view.bSettings=null;view.second="";scan=null;view.y=r.fusion?"volume_um3":p.damage==="off"?"BA_pJ":"zNt_um";tab="series";draw();$("main").scrollTop=0};
     $("goPairMap").onclick=()=>{view.map=r.peaks.Nt.peak?"Nt":"doseB";view.r=r.peaks[view.map].r||0;view.z=r.peaks[view.map].z??p.probeZ;tab="map";draw();$("main").scrollTop=0};
  };
  const mk=(a,b,c,d)=>metrics([["wave",...a],["layers",...b],["curve",...c],["chip",...d]]);
@@ -65,12 +65,57 @@ function dualPanel(r){
    plot("pairN",axis,"z_um",[graph("Nt_cm3","A+B"),graph("gate_cm3","Под затвором","violet",null,"4 3"),...(comparison.length?[graph("onlyA_cm3","A","blue"),graph("onlyB_cm3","B","orange")]:[])],{x:"z, мкм",y:"ΔNₜ, см⁻³",height:230});
    plot("pairIV",curves,"x",[...(!change?[graph("before","До","gray",null,"4 4")]:[]),graph(change?"delta":"after","A+B"),
      ...comparison.map((c,i)=>graph(change?"delta":"after",i?"B":"A",i?"orange":"blue",c[key],"4 3"))],{x:key==="out"?"VDS, В":"VGS, В",y:change?"ΔI, мА":"I, мА",height:230});
+ }else if(pairMode==="front"){
+   const h=r.fusion,v=r.signal,back=d.reflected*1e12;
+   mk(["Отражено внутри",back,"пДж"],["Поглощено",r.absorbed*1e9,"нДж"],["Макс. расплав",h?100*s.meltMax:null,"%"],["Пик объёма",s.volume_um3??null,"мкм³"]);
+   const details=h?rows([["Начало плавления",h.meltStart,"пс"],["Пик жидкого объёма",h.maxTime,"пс"],["Расплав в конце",100*s.meltEnd,"%"],["Предел свойств",h.limitTime,"пс"]])+note("Доля после затвердевания не определяет долю аморфной фазы. Нужны данные о кинетике роста."):note("Для расчёта расплава выберите «Отражение и фазы» слева или загрузите пример.");
+   const cycle=v.map(t=>({t_ps:t.t,RA_W:t.returnA??0,RB_W:t.returnB??0,volume_um3:t.volume_um3??null,liquidPeak:t.liquidPeak??null,
+     Tmax_K:t.Tmax,overLimit:+(h?.limitTime!=null&&t.t>=h.limitTime)}));
+   view.beam=cycle;
+   const neck=p.frontModel==="off"?note("Включите модель в группе «Фронт и фазы» для объёмного Si с кинетикой Друде. При отключённом отражении обратный поток принят нулевым."):"";
+   const flag=h?.limitTime!=null?'<div class="statusLine alert">С '+fmt(h.limitTime,4)+' пс превышен предел свойств жидкости. Все последующие значения формальны. Испарение не рассчитано.</div>':"";
+   make(neck+flag+twin(chart("frontPower","Обратная мощность",btn("savePhase","Ход · CSV"),"Внутреннее отражение от неоднородной области. Внешняя поверхность учтена отдельно."),
+     h?chart("frontMelt","Объём расплава",btn("frontMap","Карта фаз"),"Интеграл жидкой доли по объёму в каждый момент времени. На оси времени показано также остывание."):card("Переходы в Si",details))+
+     twin(card("Оптический баланс",rows([["Отражено A",d.A.reflected*1e12,"пДж"],["Отражено B",d.B.reflected*1e12,"пДж"],["Поглощено в жидкости",d.liquidAbs*1e9,"нДж"],["Прошло",r.transmitted*1e9,"нДж"],["Невязка",r.check.optical]])+note("В каждом радиальном столбце используется матрица рассеяния плоских слоёв. Обратная волна учтена в поглощении.") ,summaryLink),
+       card(h?"Плавление и затвердевание":"Сценарии",(h?details:"")+'<div class="yactions">'+btn("cycleExample","Цикл Si")+btn("strongExample","Опыт Wang")+'</div>'))+
+     (h?chart("frontH","Максимальная энтальпия на оси",btn("saveH","Профиль · CSV"),"Горизонтали показывают начало и завершение плавления. Указана максимальная энтальпия каждой ячейки за весь опыт."):""));
+   plot("frontPower",cycle,"t_ps",[graph("RA_W","От A"),graph("RB_W","От B","orange")],{x:"t, пс",y:"Вт",height:214,max:b.pair.right});
+   $("savePhase").onclick=()=>downloadSheet(cycle,"phase-time");
+   if(h){
+     plot("frontMelt",cycle,"t_ps",[graph("volume_um3","Жидкая фаза","orange")],{x:"t, пс",y:"мкм³",height:214});
+     const center=X.axial(r,0).map(v=>({z_um:v.z,x_um:v.x,H_J_cm3:v.enthalpy,start:h.onset,full:h.full,melt:v.melt,end:v.liquid,resolid:v.resolid,exposure_ps:v.liquidTime}));
+     plot("frontH",center,"z_um",[graph("H_J_cm3","H"),graph("start","Начало","orange",null,"5 3"),graph("full","Полное","violet",null,"5 3")],{x:"z, мкм",y:"Дж/см³",height:220});
+     $("saveH").onclick=()=>downloadSheet(center,"phase-axis");
+     $("frontMap").onclick=()=>{view.map="melt";view.r=r.peaks.enthalpy.r??0;view.z=r.peaks.enthalpy.z??p.focus;tab="map";draw();$("main").scrollTop=0};
+   }
+   $("cycleExample").onclick=()=>{side="laser";openParams(L.preset("meltCycle"),"meltCycle")};
+   $("strongExample").onclick=()=>{side="laser";pairMode="split";openParams(L.preset("wangFront"),"wangFront")};
+ }else if(pairMode==="split"){
+   const z=SiFront.split(p),w=SiFront.windowOf(p),limits=SiFront.bounds(p,[-4,-2]),scale=Math.hypot(p.width,p.widthB);
+   const full=Array.from({length:161},(_,i)=>({...SiFront.split(p,(i-80)*scale/40),limit:1}));
+   const sample=Array.from({length:11},(_,i)=>{const u=SiFront.split(p,i*2-10);return {...u,cross:[-4,-2].includes(u.delayB_ps)?"×":"·",model:u.below?"Ниже":"Достигнут"}});
+   const ref=p.energy===140&&p.lambda===1550&&p.width===.2&&p.widthB===10&&p.focus===p.focusB;
+   view.beam=full;
+   mk(["Задержка B − A",p.delayB,"пс"],["B до A",z.pre_nJ,"нДж"],["B после A",z.post_nJ,"нДж"],["Индекс порога",z.score]);
+   make('<div class="statusLine">'+(ref?"Проверка двух областей по рис. 2b.":"Проверка гипотезы вне исходных условий рис. 2b.")+' Пороговый расчёт независим от карты расплава и ВАХ. '+(w?"Окно ниже обоих порогов от "+fmt(w.lo,4)+" до "+fmt(w.hi,4)+" пс.":"Двустороннего окна нет.")+'</div>'+
+    twin(chart("splitDose","Две области выделения энергии",btn("saveSplit","Кривая · CSV"),"Деление B определяется интегралом гауссовых огибающих. Обе кривые должны быть ниже 1."),
+      card("Проверка гипотезы",rows([["B без затравки",p.thBare,"нДж"],["B с затравкой",p.thSeed,"нДж"],["Взаимный вклад χ",p.siteMix],["Критерий в фокусе",z.bare],["Критерий у фронта",z.front]])+
+      note("Энергии порога по рис. 2b приближённые. На рис. 3e энергия B не подписана. 700 нДж взяты для проверки из соседнего опыта 3c. Параметры слева в группе «Проверка порога».")+
+      '<div class="yactions">'+btn("splitRef","Пример Wang")+btn("openFront","Фронт и фазы")+'</div>'))+
+    card("Сопоставление с рис. 3e",note("На рисунке × при +2 и +4 пс по шкале tфс − tпс. В программе это −2 и −4 пс. Текст даёт обратный знак и интервал около 0…+4 пс в программе. Точка означает отсутствие крестика.")+
+     tableRows(sample,{delayB_ps:"B − A, пс",figAxis_ps:"Ось 3e, пс",cross:"Рис. 3e",bare:"Фокус",front:"Фронт",score:"Макс.",model:"Порог"}),btn("savePoints","Точки · CSV"))+
+     note(limits.possible?"По 11 точкам рис. 3e только два крестика получаются при "+fmt(limits.lower,5)+" ≤ E_B < "+fmt(limits.upper,5)+" нДж. Это обратная оценка для заданных порогов.":"При этих порогах и χ нет энергии B, которая даёт только два крестика рис. 3e.")+
+     note("Проверка для неперекрывающихся областей при χ = 0. Расчёт чувствителен к порогам и энергии. Изменение энергии A при A > 0 и сдвиг фокусов требуют новых порогов. Значения из таблицы не управляют тепловой моделью."));
+   plot("splitDose",full,"delayB_ps",[graph("bare","Фокус"),graph("front","Фронт","orange"),graph("limit","Порог","gray",null,"4 4")],{x:"B − A, пс",y:"Доля порога",height:245,mark:Math.abs(p.delayB)<=scale*2?p.delayB:null});
+   $("saveSplit").onclick=()=>downloadSheet(full,"split-curve");$("savePoints").onclick=()=>downloadSheet(sample,"split-samples");
+   $("splitRef").onclick=()=>{side="laser";openParams(L.preset("wangFront"),"wangFront")};
+   $("openFront").onclick=()=>{pairMode="front";draw()};
  }else if(pairMode==="balance"){
    mk(["Вошло",(d.A.entered+d.B.entered)*1e9,"нДж"],["Свободные носители",s.plasmaAbs_pJ,"пДж"],["Смешанное ТПП",s.mixedTPA_pJ,"пДж"],["Невязка",r.check.budgetAB]);
    view.beam=axis;
    make(twin(chart("pairHeat","Перекрёстное поглощение",marker,"B ← A означает, что энергию отдаёт B носителям, отнесённым к A. Оценка по происхождению пар включена в полную дозу."),
      chart("pairCloud","Носители в объёме",badge(choices.pairLaw[p.pairLaw]),"Численность после переноса и рекомбинации. Во время перекрытия источник разделён в отношении локальных интенсивностей."))+
-    twin(card("Разделение энергии",tableRows([d.A,d.B].map((v,i)=>({arm:i?"B":"A",in:v.entered*1e12,loss:v.absorbed*1e12,out:v.transmitted*1e12,err:v.error})),{arm:"",in:"Вход, пДж",loss:"Погл., пДж",out:"Выход, пДж",err:"Невязка"})+note("Вход в Si после пропускания и отражения. Смешанный вклад ТПП включён в поглощение обоих каналов. Двойного суммирования нет."),summaryLink),
+    twin(card("Разделение энергии",tableRows([d.A,d.B].map((v,i)=>({arm:i?"B":"A",in:v.entered*1e12,loss:v.absorbed*1e12,back:v.reflected*1e12,out:v.transmitted*1e12,err:v.error})),{arm:"",in:"Вход, пДж",loss:"Погл., пДж",back:"Отр., пДж",out:"Выход, пДж",err:"Невязка"})+note("Вход в Si после пропускания и отражения. Смешанный вклад ТПП включён в поглощение обоих каналов. Двойного суммирования нет."),summaryLink),
     card("След первого пучка",rows([["B ← A",s.BA_pJ,"пДж"],["A ← B",s.AB_pJ,"пДж"],["Глубина пика B ← A",s.zCrossBA_um,"мкм"],["Пар от вторичной ионизации",s.secondary_pairs],["Шаг нелинейной фазы",r.phase.wave?.maxPhaseStep??null,"рад"]])+note("Длительности и задержка относятся к интенсивностям. Фазовая интерференция не учитывается."))));
    plot("pairHeat",axis,"z_um",[graph("BA_Jcm3","B ← A","orange"),graph("AB_Jcm3","A ← B","blue")],{x:"z, мкм",y:"U, Дж/см³",height:220});
    plot("pairCloud",r.signal,"t",[graph("pairsA","От A"),graph("pairsB","От B","orange")],{x:"t, пс",y:"Пар",max:b.pair.right+Math.max(p.width,p.widthB),height:220});
@@ -80,7 +125,7 @@ function dualPanel(r){
    mk(["Волна",1550,"нм"],["NA",.85],["Минимум ≈",67,"нДж"],["При сдвиге ≈",5,"мкм"]);
    view.beam=pts;
    make(twin(chart("focusEvidence","Порог пишущего импульса",badge("Рис. 3b ≈"),"Координаты маркеров считаны с графика. В тексте приведено 220 нДж при совмещении. По первому маркеру получается около 202 нДж."),
-    card("Два способа сравнения",note("Ось Δz = zA − zB совпадает с рис. 3b для A = фс. В программе Δt = tB − tA. На рис. 3e время отложено с обратным знаком. Область подавления записи при Δt около 0…4 пс требует отдельной проверки.")+
+    card("Два способа сравнения",note("Ось Δz = zA − zB совпадает с рис. 3b для A = фс. В программе Δt = tB − tA. На рис. 3e время отложено с обратным знаком. Крестики и описание дают разные знаки. См. вкладку «Подавление».")+
      note("Демонстрация с малой энергией показывает изменение ВАХ. Пара на масштабе статьи служит для проверки границ. Оба примера заменяют текущие параметры.")+
      '<div class="yactions">'+btn("labDemo","МОП · 55 + 380 пДж","primary")+btn("labStrong","140 + 400 нДж")+'</div>'+
      note(pubLink("https://doi.org/10.1038/s41467-025-61983-9","Wang и др., 2025")+" · "+pubLink("https://pmc-oa-opendata.s3.amazonaws.com/PMC12284106.1/41467_2025_61983_MOESM1_ESM.pdf#page=9","Приложение S4"))))+
