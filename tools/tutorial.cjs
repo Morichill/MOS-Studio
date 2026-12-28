@@ -4,8 +4,8 @@ const pic=(name,s,cl="")=>'<figure class="shot '+cl+'"><img src="figures/'+name+
 const steps=(...a)=>'<ol class="steps">'+a.map(v=>'<li>'+v+'</li>').join("")+'</ol>';
 const check=s=>box("<b>Контрольный результат.</b> "+s);
 page("Быстрый старт",`
-<div class="rub"><a href="#p14">IGBT 3300 В · с. 14–19</a> &nbsp; · &nbsp; <a href="#p20">Установка, МОП и 1550 нм · с. 20–25</a></div>
-<h1>MOS Studio 2.2</h1>
+<div class="rub"><a href="#p14">IGBT 3300 В · с. 14–19</a> &nbsp; · &nbsp; <a href="#p20">МОП · с. 20–25</a> &nbsp; · &nbsp; <a href='#p26'>Два фокуса · с. 26–29</a></div>
+<h1>MOS Studio 2.3</h1>
 <p class="subtitle">Лазерный импульс, фотоотклик и локальные дефекты</p>
 ${steps("Установите MSI или откройте <b>MOS-Studio-2.html</b> из распакованного архива в Edge или Chrome. Для работы с МОП начните с <a href='#p20'>с. 20</a>.",
 "При первом запуске выбран МОП на КНИ. Для опыта на рисунке откройте пример <b>IGBT · фокус в базе, 200 фс</b>.",
@@ -145,6 +145,7 @@ ${table(2,"Действие общей кнопки CSV на разных вкл
 ${box("<b>Демонстрация за пять минут.</b> Покажите обратимый ток МОП, затем переместите независимый слой с 14 до 50 нм. На IGBT сравните падение напряжения со спадом Q. Завершите двумерной серией и сравнением с TCAD на с. 27 отчёта. Сохраните JSON и CSV выбранной точки.")}`);
 require("./lesson21.cjs")({pic,steps,check});
 require("./lesson22.cjs")({pic,steps,check});
+require("./lesson23.cjs")({pic,steps,check});
 publish("Tutorial","MOS Studio 2. Руководство по численному эксперименту","Руководство пользователя","Практикум",`
 main{font:11.2pt/1.39 "Segoe UI",Arial,sans-serif}
 h1,h2,h3{font-family:"Segoe UI";font-weight:640;letter-spacing:-.4px}

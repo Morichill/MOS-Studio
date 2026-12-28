@@ -43,6 +43,17 @@ function warnings(r){
    if(p.bodyMode==="floating"&&p.stack==="soi")warn("floating","Вклад плавающего тела оценён по временам и усилению из настроек. Сбор фотозаряда связан с оптическим расчётом в одном направлении.");
    if(r.collection.fast+r.collection.holes>Math.max(1,.02*r.collection.feed))warn("unsettled","К концу окна не весь сигнальный заряд релаксировал. Увеличьте время наблюдения.",2);
  }
+ if(r.pair){
+   const z=b.pair.B;
+   if(z.na>b.n)warn("angleB","У пучка B апертура превышает показатель преломления.",3);
+   else if(z.na>.65*b.n)warn("paraxialB","Проверьте параксиальное приближение для B.",2);
+   if(p.focusB<0||p.focusB>p.depth)warn("outsideB","Фокус B вне образца. Учитывается распространение в пределах расчётной толщины.");
+   if(Math.min(p.width,p.widthB)<=1&&p.width>1)warn("shortB","Для кратковременного отклика B существенна неравновесная кинетика носителей.");
+   if(p.energy*p.energyB>0&&Math.abs(p.delayB)<Math.hypot(p.width,p.widthB))warn("coincident","Пики перекрываются. Складываются интенсивности, фаза и поляризация пары не моделируются. Подавление записи из рис. 3e этим расчётом не предсказывается.",2);
+   if(p.rep*1e-6*(b.pair.right-b.pair.left)>=1&&p.pulses>1)warn("pairPeriod","Следующая пара перекрывает текущее временное окно возбуждения.",3);
+   if(p.pairLaw==="wang")warn("wang","Оптическая плазма следует квадратичному закону распада с эффективным γ. Друде и приближённая ионизация не описывают движущуюся отражающую границу. Применимость проверяйте по сеткам.");
+   if(["manual","measured"].includes(p.damage))warn("fixedLayer","Заданный профиль Nₜ сохраняется при изменении пучков. Для зависимости от энергии выберите в «Дефектах» закон образования центров.");
+ }
  if(r.phase.wave){
    if(r.phase.wave.edgeFraction>.005||r.phase.wave.maxPhaseStep>.4)warn("wave-grid","Волновой расчёт недоразрешён по радиусу или нелинейной фазе. Сравните сетки и уменьшите энергию.",3);
    if(p.type==="mos"&&p.stack==="soi")warn("box-optics","Для волны принята однородная дифракционная длина в Si. В BOX выключено поглощение, многолучевая интерференция не рассчитана.");
@@ -64,7 +75,7 @@ function warnings(r){
  if(p.probeR*1e-6>g.rmax)warn("probe","Датчик расположен за радиальной границей. Выберите меньший r.",2);
  if(p.delay<r.signal[0].t||p.delay>r.signal.at(-1).t)warn("delay","Задержка вне расчётного окна. Для ВАХ взята ближайшая доступная точка.");
  if(p.pulses>1&&["dose","thermal","yield"].includes(p.damage)){
-    if(1e6/p.rep<2*b.extent*p.width+p.tail||r.signal.at(-1).Tmax>p.T0+2)
+    if(1e6/p.rep<(b.pair?b.pair.right-b.pair.left:2*b.extent*p.width)+p.tail||r.signal.at(-1).Tmax>p.T0+2)
        warn("repetition","Для серии может быть значим накопленный нагрев. Расчёт серии переносит только центры между идентичными остывшими состояниями.",2);
  }
  if((p.input==="average"||p.pulses>1)&&p.width*p.rep>1e6)warn("overlap","Заданная ширина превышает период следования. Не применяйте расчёт изолированных импульсов.",3);
@@ -120,7 +131,40 @@ function summary(r){
   s.Jrec_Acm2=r.dev.final.bulk.test.loss;
   s.grad_max_Vcm=r.dev.final.bulk.test.maxField;
  }
+ if(r.pair){
+   const {pair:a}=r,pk=k.Nt,gate=pk.z==null?null:p.source==="front"?pk.z:p.depth-pk.z;
+   Object.assign(s,{fluence_J_cm2:null,energyA_nJ:p.energy,energyB_nJ:p.energyB,widthA_ps:p.width,widthB_ps:p.widthB,
+     zA_um:p.focus,zB_um:p.focusB,focusDelta_um:p.focus-p.focusB,delayB_ps:p.delayB,waistB_um:p.waistB,
+     peakA_W:b.pair.A.peak,peakB_W:b.pair.B.peak,fluenceA_J_cm2:b.pair.A.F/1e4,fluenceB_J_cm2:b.pair.B.F/1e4,
+     xNt_um:gate,centroidNt_um:pk.centroid,zDoseA_um:a.zA,zDoseB_um:a.zB,zCrossBA_um:a.zBA,
+     absorbedA_pJ:1e12*a.A.absorbed,absorbedB_pJ:1e12*a.B.absorbed,BA_pJ:1e12*a.writeOnSeed,AB_pJ:1e12*a.seedOnWrite,
+     mixedTPA_pJ:1e12*a.crossTPA,plasmaAbs_pJ:1e12*a.plasmaAbs,secondary_pairs:a.impactPairs,
+     law:p.pairLaw,gamma_cm3_s:p.pairLaw==="wang"?p.gammaPair:null,impact_fraction:p.pairLaw==="wang"?p.ionShare:null,
+     balanceA:a.A.error,balanceB:a.B.error,splitError:check.budgetAB});
+ }
  return s;
+}
+// A and B controls keep the very same spatial/time grids, including the dark beam.
+function pairCase(r,label="A+B"){
+ const s=summary(r),p=r.p,e=r.electrical;
+ const out=[],transfer=[];
+ for(let i=0;i<=40;i++){
+   const vd=p.vdMax*i/40,vg=p.vgMin+(p.vgMax-p.vgMin)*i/40;
+   const point=(x,g,d)=>{
+     const before=D.current(p,r.dev.initial,g,d),after=D.current(p,r.dev.final,g,d);
+     return {x,before,after,delta:after-before};
+   };
+   out.push(point(vd,p.vg,vd));transfer.push(point(vg,vg,p.vd));
+ }
+ return {summary:{label,...s},out,transfer,profile:Array.from(r.g.z,(v,i)=>({
+    z:v*1e6,Nt:r.field.Nt[i*r.g.nr],underGate:r.depth[i],U:r.field.absorbed[i*r.g.nr]
+ })),before:e.before,after:e.after};
+}
+function pairControls(p,report=()=>{}){
+ if(p.pulse!=="pair")throw Error("Для сравнения выберите два независимых пучка.");
+ const a=pairCase(run({...p,energyB:0}),"A");report(1);
+ const b=pairCase(run({...p,energy:0}),"B");report(2);
+ return [a,b];
 }
 function axial(r,radial){
  const {field,g,p}=r,j=L.locate(g.R,radial*1e-6);
@@ -172,6 +216,7 @@ function fitDose(data,ceiling){
 // Photon histories for fixed passive optics. The inhomogeneous path law is
 // inverted analytically in each cell. Each history represents equal incident energy.
 function photons(p,count=30000,seed=421){
+ if(p.pulse==="pair")throw Error("Монте-Карло предназначен для одного оптического пути.");
  if(p.propagation==="wave")throw Error("Трассировка пакетов не проверяет интерференцию волн.");
  L.validate(p);
  if(!Number.isInteger(count)||count<100||count>300000||!Number.isInteger(seed)||seed<0||seed>4294967295)throw Error("Число историй 100…300 000, целое начальное число 0…4294967295.");
@@ -215,6 +260,7 @@ function photons(p,count=30000,seed=421){
     caution:hit<30||count-hit<30,fcaDisabled:p.fca>0};
 }
 function mcCheck(p,count,seed){
+ if(p.pulse==="pair")throw Error("Проверяйте пару балансами A и B и раздельными опытами.");
  if(p.propagation==="wave")throw Error("Пакетная проверка относится к заданным лучам. Выберите этот способ на вкладке «Лазер».");
  const test={...p,fca:0},r=run(test),mc=photons(test,count,seed);
  const reference=r.absorbed*1e9,energy=r.b.energy*r.b.eff;
@@ -226,6 +272,11 @@ function mcCheck(p,count,seed){
 }
 function plan(p,key,start,stop,n,log=false,quality=p.quality){
  const valid=["energy","width","focus","waist","lambda","na","manualZ","manualN","pulses","Us","tau","mu","vg","tox","barrier","ns","charge","sigma","offset","alpha","beta","quality","trans","peakPower","avgPower"];
+ if(p.pulse==="pair"){
+   valid.push("energyB","widthB","delayB","focusB","waistB","focusDelta");
+   if(p.pairLaw==="wang")valid.push("gammaPair","ionShare");
+   if(["avgPower","peakPower"].includes(key))throw Error("Энергии пары задаются по отдельности.");
+ }
  if(p.pulse==="satellite")valid.push("satContrast","satWidth","satDelay");
  if(p.damage==="yield")valid.push("stableYield");
  if(p.type==="mos"&&p.mosModel==="poisson")valid.push("dit0","deltaDit","deltaOx","oxidePos","backBias","fieldScale","bodyGain","bodyTime","collectionTime","L","W","NA","vsb","film","box");
@@ -242,7 +293,7 @@ function plan(p,key,start,stop,n,log=false,quality=p.quality){
    let x=i===0?start:i===n-1?stop:log?start*(stop/start)**(i/(n-1)):start+(stop-start)*i/(n-1);
    if(key==="pulses")x=Math.round(x);
    if(i&&x===values.at(-1).value)continue;
-   const v={...p,quality,[key]:x};
+   const v=key==="focusDelta"?{...p,quality,focusB:p.focus-x}:{...p,quality,[key]:x};
    if(["energy","avgPower","peakPower"].includes(key))v.input=({energy:"energy",avgPower:"average",peakPower:"peak"})[key];
    if(["waist","na"].includes(key))v.focusMode=key;
    values.push({value:x,p:L.validate(v)});
@@ -251,7 +302,7 @@ function plan(p,key,start,stop,n,log=false,quality=p.quality){
  return values;
 }
 function matrixPlan(p,ka,A,kb,B){
- const exclusive=[["energy","peakPower","avgPower"],["waist","na"]];
+ const exclusive=[["focus","focusDelta"],["focusB","focusDelta"],["energy","peakPower","avgPower"],["waist","na"]];
  if(ka===kb||exclusive.some(s=>s.includes(ka)&&s.includes(kb)))throw Error("Оси серии должны быть независимы. Нельзя совместить w₀ и NA или разные способы задания одной энергии.");
  if(A[2]*B[2]>144)throw Error("Для двумерной серии доступно до 144 точек всего.");
  const xa=plan(p,ka,...A),yb=plan(p,kb,...B);
@@ -273,6 +324,6 @@ function csv(rows,ru=false){
    const t=String(v).replaceAll('"','""');return '"'+t+'"';
  }).join(sep))].join("\r\n");
 }
-root.Experiment={run,weakTPA,summary,axial,crossSection,parsePairs,fitDose,photons,mcCheck,plan,matrixPlan,best,csv,warnings};
+root.Experiment={run,pairCase,pairControls,weakTPA,summary,axial,crossSection,parsePairs,fitDose,photons,mcCheck,plan,matrixPlan,best,csv,warnings};
 if(typeof module!=="undefined")module.exports=root.Experiment;
 })(globalThis);

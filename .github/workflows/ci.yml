@@ -1,5 +1,9 @@
 name: MOS Studio verification
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -24,7 +28,7 @@ jobs:
         shell: pwsh
         run: |
           $expected = (Get-Content downloads/SHA256SUMS.txt -Raw).Split(' ')[0]
-          if ((Get-FileHash downloads/MOS-Studio-2.2.0.msi).Hash -ne $expected) { throw 'MSI digest mismatch' }
+          if ((Get-FileHash downloads/MOS-Studio-2.3.0.msi).Hash -ne $expected) { throw 'MSI digest mismatch' }
       - run: npm run build
       - run: git diff --exit-code -- MOS-Studio-2.html src/constants.js
       - run: npm test

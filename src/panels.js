@@ -1,5 +1,7 @@
 "use strict";
 const mapLabels={absorbed:["Поглощённая энергия","Дж/см³","U"],F:["Флюенс на входе ячейки","Дж/см²","F"],pairs:["Сгенерировано пар","см⁻³","G∫"],nMax:["Пиковая плотность пар","см⁻³","nₘₐₓ"],tMax:["Нагрев решётки","К","ΔT"],Nt:["Добавочные центры","см⁻³","Nₜ"]};
+const extraPairMaps={doseA:["Энергия от A","Дж/см³","Uₐ"],doseB:["Энергия от B","Дж/см³","Uᵦ"],crossBA:["Поглощение B на плазме A","Дж/см³","Uᵦ←ₐ"],crossAB:["Поглощение A на плазме B","Дж/см³","Uₐ←ᵦ"]};
+Object.assign(mapLabels,extraPairMaps);
 const tabNames={silicon:"МОП и объёмный кремний",lab:"Калибровка и проверка по публикациям",map:"Распределение по глубине",beam:"Оптика и энергия импульса",response:"Переходный процесс",iv:"Вольт-амперные характеристики",material:"Остаточные изменения",series:"Серии расчётов",test:"Проверка расчёта"};
 const panel=html=>$("panel").innerHTML=html;
 const card=(title,body,tools="")=>'<section class="card"><div class="cardhead"><h2>'+title+'</h2>'+tools+'</div>'+body+'</section>';
@@ -15,15 +17,16 @@ const valueText=(v,u="",d=4)=>(typeof v==="string"?v:fmt(v,d))+(u?" "+u:"");
 function rows(arr){return arr.map(([k,v,u,d])=>'<div class="row"><span>'+k+'</span><strong>'+valueText(v,u,d)+'</strong></div>').join("")}
 function metrics(items){$("metrics").innerHTML=items.map(([i,t,x,u=""])=>'<div class="metric"><small>'+icon(i)+t+'</small><b>'+(typeof x==="string"?x:fmt(x,4))+' <span>'+u+'</span></b></div>').join("")}
 const both=(v,w,u="")=>fmt(v,4)+" → "+fmt(w,4)+" "+u;
-const cond=r=>L.devices[r.p.type].label+" ⁄ "+fmt(r.p.lambda,5)+" нм · "+duration(r.p.width)+" · "+fmt(r.b.energy*1e9,4)+" нДж · "+choices.shape[r.p.shape]+" · "+(r.p.source==="front"?"от затвора":"с тыла");
+const cond=r=>L.devices[r.p.type].label+" ⁄ "+fmt(r.p.lambda,5)+" нм · "+duration(r.p.width)+(r.pair?" + "+duration(r.p.widthB)+" · B − A = "+duration(r.p.delayB):"")+" · "+fmt(r.b.energy*1e9,4)+" нДж · "+choices.shape[r.p.shape]+" · "+(r.p.source==="front"?"от затвора":"с тыла");
 let view={map:"absorbed",r:0,z:0,log:true,full:false,zoom:false,ivlog:false,ivpulse:true,pRange:"pulse",beam:[],seriesKey:"focus",y:"zNt_um",settings:null,goal:0,minN:0};
 function initView(r,keepScan){
  const p=r.p;
  if(!current)return;
+ if(!r.field[view.map])view.map="absorbed";
  if(view.map==="Nt"&&p.damage==="off")view.map="absorbed";
  view.r=p.probeR;view.z=p.probeZ;view.zoom=false;
  view.channelZoom=p.type==="mos"&&p.stack==="soi"||p.type!=="igbt"&&p.damage==="manual";
- if(!keepScan){view.goal=Math.max(0,p.focus);view.minN=0;view.settings=null;view.second="";view.bSettings=null;view.seriesKey=p.damage==="manual"?"manualZ":"focus";view.y=p.damage==="off"?"zU_um":"zNt_um";if(r.mos)view.y=p.damage==="off"?"primary_fC":"dVT_mV";if(p.damage==="addedRate"){view.y="VCE1_V";view.seriesKey="layerStart"}else if(p.solver==="fv"&&p.type==="igbt"&&p.damage==="off"){view.y="VCE1_V";view.seriesKey="tau"}}
+ if(!keepScan){view.goal=Math.max(0,p.focus);view.minN=0;view.settings=null;view.second="";view.bSettings=null;view.seriesKey=p.damage==="manual"?"manualZ":"focus";view.y=p.damage==="off"?"zU_um":"zNt_um";if(r.mos)view.y=p.damage==="off"?"primary_fC":"dVT_mV";if(r.pair){view.seriesKey="delayB";view.y=p.damage==="off"?"BA_pJ":"zNt_um"}if(p.damage==="addedRate"){view.y="VCE1_V";view.seriesKey="layerStart"}else if(p.solver==="fv"&&p.type==="igbt"&&p.damage==="off"){view.y="VCE1_V";view.seriesKey="tau"}}
  reference=reference?.p.type===p.type?reference:null;
 }
 function status(){
@@ -48,7 +51,7 @@ function issues(c){
 function draw(){
  const r=current;if(!r)return;
  plots=[];
- $("heading").textContent=tabNames[tab];$("conditions").textContent=cond(r);
+ $("heading").textContent=r.pair&&tab==="beam"?"Два импульса · МОП":tabNames[tab];$("conditions").textContent=cond(r);
  $("pin").innerHTML=icon(reference?"x":"pin")+(reference?"Открепить":"Сравнить");$("pin").classList.toggle("active",!!reference);
  document.querySelectorAll("[data-tab]").forEach(v=>v.classList.toggle("active",v.dataset.tab===tab));
  $("state").textContent=r.g.nr+" × "+r.g.nz+" ячеек · "+(r.signal.length-1)+" шагов · "+fmt(r.ms/1000,3)+" с";
@@ -110,7 +113,13 @@ function paintMap(r,xy=false){
  ctx.textAlign="right";ctx.fillText(xy?"x, мкм":"Глубина z, мкм",l+w,H-3);
  function line(x1,y1,x2,y2,stroke,dash=[]){ctx.beginPath();ctx.setLineDash(dash);ctx.strokeStyle=stroke;ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()}
  line(l,posY(0),l+w,posY(0),"#fff5",[3,5]);
- if(!xy&&p.focus>=0&&p.focus<=maxZ){
+ if(!xy&&r.pair){
+   for(const [z,name,color] of [[p.focus,"A","#ccf9ff"],[p.focusB,"B","#ffc068"]]){
+     if(z<0||z>maxZ)continue;
+     const f=posX(z);line(f,top,f,top+h,color,name==="A"?[5,4]:[2,3]);
+   }
+   ctx.textAlign="left";ctx.fillText("A "+fmt(p.focus,5)+"  /  B "+fmt(p.focusB,5)+" мкм",l,12);
+ }else if(!xy&&p.focus>=0&&p.focus<=maxZ){
    const f=posX(p.focus);line(f,top,f,top+h,"#ffffffbf",[4,4]);
    ctx.textAlign=f>l+w-90?"right":f<l+75?"left":"center";ctx.fillText("Фокус "+fmt(p.focus)+" мкм",f,12);
  }
@@ -142,7 +151,7 @@ const mapLegend=(lo,hi)=>'<div id="legendGradient" style="background:linear-grad
 function checkControl(k,t,v){return '<label class="checklabel"><input type="checkbox" id="'+k+'" '+(v?'checked':'')+'>'+t+'</label>'}
 function bindCheck(k){$(k).onchange=e=>{view[k]=e.target.checked;draw()}}
 function mapPanel(r){
- const {p,b,peaks:k,g}=r,v=view.map,u=k[v],[name,unit,sym]=mapLabels[v],m=Object.fromEntries(Object.entries(mapLabels).map(([k,v])=>[k,v[0]]));
+ const {p,b,peaks:k,g}=r,v=view.map,u=k[v],[name,unit,sym]=mapLabels[v],m=Object.fromEntries(Object.entries(mapLabels).filter(([k])=>r.field[k]).map(([k,v])=>[k,v[0]]));
  const zview=view.z,rv=view.r;
  metrics([["bolt","Поглощено",r.absorbed*1e9,"нДж"],["wave","Пик пар",k.nMax.peak,"см⁻³"],["sun","Макс. нагрев",k.tMax.peak,"К"],p.damage==="off"?["layers","Пик энергии",k.absorbed.z,"мкм"]:["layers","Пик центров",k.Nt.z,"мкм"]]);
  const j=L.locate(g.R,rv*1e-6),i=L.locate(g.Z,zview*1e-6),ix=i*g.nr+j;
@@ -160,12 +169,13 @@ function mapPanel(r){
  $("crossCSV").onclick=()=>downloadSheet(cross,"radial");
  $("allCSV").onclick=()=>downloadSheet(Array.from(g.z,(z,i)=>X.crossSection(r,z*1e6).map(v=>({...v,x:g.x[i]*1e6,medium:g.media[i]}))).flat(),"rz");
  $("setProbe").onclick=()=>{draft.probeR=rv;draft.probeZ=zview;side="sim";fields(true);changed();tab="response";calculate()};
- const y=v==="Nt"?"localNt":v,old=reference?X.axial(reference,rv):null;
+ const y=v==="Nt"?"localNt":v,old=reference?.field[v]?X.axial(reference,rv):null;
  plot("axis",data,"z",[graph(y,sym),...(old?[graph(y,"Закреплено","gray",old,"4 4")]:[])],{x:"z, мкм",y:sym+", "+unit,mark:zview,height:211});
  plot("radial",cross,"r",[graph(v,sym,"blue")],{x:"r, мкм",y:sym+", "+unit,mark:rv,height:211,max:view.full?undefined:Math.min(g.rmax*1e6,Math.max(3*b.waist*1e6,rv*1.15,(u.r||0)*1.5))});
 }
 
 function beamPanel(r){
+ if(r.pair)return dualPanel(r);
  const {p,b}=r;
  metrics([["bolt","Пик мощности",b.peak,"Вт"],["sun","Пик интенсивности",b.I*1e-13,"ГВт/см²"],["wave","Флюенс в фокусе",b.F*1e-4,"Дж/см²"],["clock","Средняя мощность",b.avg*1e3,"мВт"]]);
  panel(twin(card("Пятно в перетяжке",'<div style="max-width:339px;margin:auto">'+canvasMarkup+'</div>'+mapLegend("0","I / Iₘ = 1"),badge(choices.shape[p.shape])),
@@ -200,13 +210,13 @@ function setTime(r,refresh){
 }
 function responsePanel(r){
  const {p,electrical:e,unit:u,signal:a}=r;
- const max=view.pRange==="pulse"?Math.min(a.at(-1).t,(r.b.extent+3)*p.width):view.pRange==="medium"?Math.min(a.at(-1).t,Math.max(12*p.width,2*p.tau*1e3)):a.at(-1).t;
+ const max=view.pRange==="pulse"?Math.min(a.at(-1).t,r.pair?r.b.pair.right+Math.max(p.width,p.widthB):(r.b.extent+3)*p.width):view.pRange==="medium"?Math.min(a.at(-1).t,Math.max(12*p.width,2*p.tau*1e3,r.b.pair?.right||0)):a.at(-1).t;
  const range={x:"t, пс",max};
  metrics([["wave","Пик ΔI",e.peak.delta,u],["clock","Время пика",duration(e.peak.t)],["charge","Интеграл ΔI",e.integral,e.qUnit],["curve","После фильтра",e.filtered.filtered,u]]);
  panel(card("Приращение тока",'<div class="plot" id="current"></div>'+timeBar(r)+'<div class="chartbar" id="instant"></div>',ctl("timeRange",{pulse:"Около импульса",medium:"Рекомбинация",full:"Всё время"},view.pRange))+
    twin(chart("pairT","Избыточные пары",badge("Зонд и максимум")),chart("tempT","Температура решётки"))+
    twin(chart("gateT","Подвижность канала"),chart("trapT","Заполнение ловушек"))+
-   chart("energyT","Распределение поглощённой энергии",badge("Накоплено","subtle"),"Зонд при z = "+fmt(p.probeZ)+" мкм и r = "+fmt(p.probeR)+" мкм. Расчёт проведён для одного импульса, от начального состояния. Интеграл тока ограничен временем наблюдения."));
+   chart("energyT","Распределение поглощённой энергии",badge("Накоплено","subtle"),"Зонд при z = "+fmt(p.probeZ)+" мкм и r = "+fmt(p.probeR)+" мкм. Показано одно воздействие от начального состояния, для пары учитываются оба импульса. Интеграл тока ограничен временем наблюдения."));
  $("timeRange").onchange=v=>{view.pRange=v.target.value;draw()};
  const other=reference?[graph("delta","Закреплено","gray",reference.signal,"5 4")]:[];
  let set;
@@ -230,7 +240,7 @@ function ivMetrics(r){
 function ivPanel(r){
  const {p,unit:u,electrical:e}=r,is=p.type==="igbt",output=is?"UКЭ":"UСИ",gate=is?"UЗЭ":"UЗИ",y=(is?"J":"I")+", "+u;
  ivMetrics(r);
- panel(card("Момент наблюдения",timeBar(r)+'<div class="operation">'+checkControl("ivpulse","Отклик в выбранный момент",view.ivpulse)+checkControl("ivlog","Логарифм тока",view.ivlog)+'</div>'+note("«До» — исходная структура. «После» — остывшая структура с новыми центрами. Временная кривая построена для обратимого отклика на первый импульс."),badge(choices.damage[p.damage],"subtle"))+
+ panel(card("Момент наблюдения",timeBar(r)+'<div class="operation">'+checkControl("ivpulse","Отклик в выбранный момент",view.ivpulse)+checkControl("ivlog","Логарифм тока",view.ivlog)+'</div>'+note("«До» — исходная структура. «После» — остывшая структура с новыми центрами. Временная кривая относится к обратимому отклику на первое воздействие, включая обе компоненты пары."),badge(choices.damage[p.damage],"subtle"))+
   twin(chart("out","Выходная ВАХ",badge(gate+" = "+fmt(p.vg)+" В")),chart("transfer","Передаточная ВАХ",badge(output+" = "+fmt(p.vd)+" В")))+
   twin(chart("gm","Крутизна"),chart("residual","Изменение после остывания"))+
   card("Рабочая точка",rows([["Подвижность канала",both(e.pre.mu,e.post.mu,"см²/(В·с)")],["Порог",both(e.pre.vt,e.post.vt,"В")],["Крутизна",both(e.pre.gm,e.post.gm,u+"/В")],...(r.dev.base.het?[["Электроны 2DEG",both(e.pre.ns,e.post.ns,"см⁻²")]]:[]),["Эффективная ёмкость",r.dev.base.C*100,"мкФ/см²"]]),badge("До → после")));
@@ -258,7 +268,7 @@ function materialPanel(r){
  panel(twin(state,is?power:model)+(is?"":'<div class="chartbar">'+checkControl("channelZoom","Увеличить область затвора",view.channelZoom)+"</div>")+twin(chart("defects",p.damage==="addedRate"?"Добавочная рекомбинация":"Концентрация центров",badge(choices.damage[p.damage],"subtle")),chart("mobility","Локальная подвижность"))+
   twin(chart("tauZ","Время жизни"),is&&valid?chart("plasma","Плазма в базе",badge("J = "+fmt(p.jTest)+" А/см²")):is?model:chart("channelQ","Листовая плотность канала"))+
   (valid?chart("tailQ","Спад заряда после выключения",btn("saveTail","CSV хвоста"),"Доля заряда в базе, отсчитанная от момента отключения инжекции. Время t₁₀ относится к Q, а не к току вывода."):"")+
-  card("Как читать профили",note("z — от освещённой поверхности, x в CSV — от затвора. Для фотоиндуцированных центров показано среднее по диску сбора и локальное значение при r = "+fmt(view.r)+" мкм. Заданный вручную и загруженный слои однородны в поперечнике. Линии через изолятор не означают переноса в нём.")));
+  card("Как читать профили",note("z — от освещённой поверхности, x в CSV — от затвора. Для фотоиндуцированных центров показано среднее под затвором (для компактной модели по диску сбора) и локальное значение при r = "+fmt(view.r)+" мкм. Заданный вручную и загруженный слои однородны в поперечнике. Линии через изолятор не означают переноса в нём.")));
  if(!is)bindCheck("channelZoom");
  const bound=Math.min(p.depth,Math.max(r.g.front*1e6+p.gateDepth*.005,p.type==="mos"&&p.stack==="soi"?p.film*.001:0,p.damage==="manual"?p.manualZ+4*p.manualSigma:0));
  const limits=!is&&view.channelZoom?p.source==="front"?{min:0,max:bound}:{min:p.depth-bound,max:p.depth}:{};
@@ -274,10 +284,10 @@ function materialPanel(r){
 }
 
 function outputs(p){
- return {...(MosPhysics.enabled(p)?{dVT_mV:"ΔVₜ, мВ",SS1_mV:"SS, мВ/дек",Ioff1_mA:"Ioff, мА",Ion1_mA:"Ion, мА",primary_fC:"Первичный Q, фКл",bipolar_fC:"Биполярный Q, фКл",psi1_V:"Потенциал, В"}:{}),zNt_um:"Глубина Nₜ, мкм",widthNt_um:"Ширина Nₜ, мкм",NtMax_cm3:"Пик Nₜ, см⁻³",Nt_channel_cm3:"Nₜ канала, см⁻³",zU_um:"Глубина U, мкм",Um_J_cm3:"Пик U, Дж/см³",absorbed_nJ:"Поглощено, нДж",peak_W:"Мощность, Вт",nMax_cm3:"Пары, см⁻³",Tmax_K:"Температура, К",mu1_cm2_Vs:"μ канала, см²/(В·с)",VT1_V:"Порог, В",transient:"Импульс ΔI, "+current.unit,post:"Ток после, "+current.unit,delta_pct:"ΔI после, %",gm_post:"Крутизна, "+current.unit+"/В",...(p.type==="igbt"?{...(p.solver==="fv"?{delta_U_V:"ΔUКЭ, В",delta_Q_uCcm2:"ΔQ, мкКл/см²",Udrift1_V:"N⁻ после, В",Ufs1_V:"Буфер после, В",Jrec_Acm2:"Рекомбинация, А/см²",grad_max_Vcm:"Градиент, В/см"}:{}),VCE1_V:"UКЭ, В",Q1_uC_cm2:"Заряд, мкКл/см²",t10_1_ns:"Спад Q до 10 %, нс",tauEff1_ns:"Q / (ηJ), нс"}:{})};
+ return {...(p.pulse==="pair"?{xNt_um:"Пик Nₜ от затвора, мкм",centroidNt_um:"Центр тяжести, мкм",zDoseA_um:"Глубина Uₐ, мкм",zDoseB_um:"Глубина Uᵦ, мкм",zCrossBA_um:"Глубина B ← A, мкм",BA_pJ:"B на плазме A, пДж",AB_pJ:"A на плазме B, пДж",absorbedA_pJ:"Поглощено A, пДж",absorbedB_pJ:"Поглощено B, пДж",mixedTPA_pJ:"Смешанное ТПП, пДж"}:{}),...(MosPhysics.enabled(p)?{dVT_mV:"ΔVₜ, мВ",SS1_mV:"SS, мВ/дек",Ioff1_mA:"Ioff, мА",Ion1_mA:"Ion, мА",primary_fC:"Первичный Q, фКл",bipolar_fC:"Биполярный Q, фКл",psi1_V:"Потенциал, В"}:{}),zNt_um:"Глубина Nₜ, мкм",widthNt_um:"Ширина Nₜ, мкм",NtMax_cm3:"Пик Nₜ, см⁻³",Nt_channel_cm3:"Nₜ канала, см⁻³",zU_um:"Глубина U, мкм",Um_J_cm3:"Пик U, Дж/см³",absorbed_nJ:"Поглощено, нДж",peak_W:"Мощность, Вт",nMax_cm3:"Пары, см⁻³",Tmax_K:"Температура, К",mu1_cm2_Vs:"μ канала, см²/(В·с)",VT1_V:"Порог, В",transient:"Импульс ΔI, "+current.unit,post:"Ток после, "+current.unit,delta_pct:"ΔI после, %",gm_post:"Крутизна, "+current.unit+"/В",...(p.type==="igbt"?{...(p.solver==="fv"?{delta_U_V:"ΔUКЭ, В",delta_Q_uCcm2:"ΔQ, мкКл/см²",Udrift1_V:"N⁻ после, В",Ufs1_V:"Буфер после, В",Jrec_Acm2:"Рекомбинация, А/см²",grad_max_Vcm:"Градиент, В/см"}:{}),VCE1_V:"UКЭ, В",Q1_uC_cm2:"Заряд, мкКл/см²",t10_1_ns:"Спад Q до 10 %, нс",tauEff1_ns:"Q / (ηJ), нс"}:{})};
 }
 function scanParams(p){
- return {focus:"Фокус, мкм",energy:"Энергия, нДж",width:"Длительность, пс",waist:"Перетяжка, мкм",na:"Апертура NA",lambda:"Длина волны, нм",peakPower:"Пик P, Вт",avgPower:"Средняя P, мВт",offset:"Смещение, мкм",trans:"Пропускание",alpha:"α, см⁻¹",beta:"β, см/ГВт",
+ return {...(p.pulse==="pair"?{delayB:"B − A, пс",focusDelta:"zA − zB, мкм",focus:"Фокус A, мкм",focusB:"Фокус B, мкм",energy:"Энергия A, нДж",energyB:"Энергия B, нДж",width:"FWHM A, пс",widthB:"FWHM B, пс",waist:"Радиус A, мкм",waistB:"Радиус B, мкм",...(p.pairLaw==="wang"?{gammaPair:"Распад γ, см³/с",ionShare:"Доля ионизации"}:{})}:{focus:"Фокус, мкм",energy:"Энергия, нДж",width:"Длительность, пс",waist:"Перетяжка, мкм",peakPower:"Пик P, Вт",avgPower:"Средняя P, мВт"}),na:"Апертура NA",lambda:"Длина волны, нм",offset:"Смещение, мкм",trans:"Пропускание",alpha:"α, см⁻¹",beta:"β, см/ГВт",
   ...(p.type==="igbt"&&p.solver==="fv"?{fsWidth:"Буфер, мкм",fsDoping:"Доноры FS, см⁻³",fsTau:"τ буфера, нс",srhRatio:"τₙ / τₚ",inj:"Инжекция η",jTest:"J, А/см²",extract:"S, м/с",ND:"Доноры базы, см⁻³",bulkMu:"μₙ базы, см²/(В·с)",bulkMup:"μₚ базы, см²/(В·с)"}:{}),
     ...(p.damage==="addedRate"?{layerStart:"Начало слоя x, мкм",layerThickness:"Толщина δ, мкм",layerRate:"Δ(1/τ), с⁻¹"}:{}),
     ...(p.damage==="manual"?{manualZ:"Слой x, мкм",manualN:"Добавка, см⁻³"}:{}),
@@ -310,13 +320,13 @@ function matrixView(scan,keys){
 function seriesPanel(r){
  const {p,b}=r,Y=outputs(p),keys=scanParams(p);
  ivMetrics(r);
- const k=view.seriesKey,[a,bound]=L.limits[k],v=({energy:b.energy*1e9,peakPower:b.peak,avgPower:b.avg*1e3,waist:b.waist*1e6,na:b.na,alpha:b.alpha/100,beta:b.beta*1e11})[k]??p[k];
- const init=({layerStart:[p.driftStart,Math.floor((p.depth-p.layerThickness)*1e5)/1e5],focus:[0,p.depth],manualZ:[0,p.depth],width:[.2,10000],pulses:[1,20],lambda:[355,1550],charge:[-1,1],vg:[p.vgMin,p.vgMax],offset:[0,2*b.waist*1e6],trans:[0,1]})[k]||[Math.max(a,v*.5),Math.min(bound,v>0?v*1.5:1)];
- const [start,end,n,log,ql]=view.settings||[+init[0].toPrecision(6),+init[1].toPrecision(6),9,k==="width",p.quality];
+ const k=view.seriesKey,[a,bound]=L.limits[k]||[-1500,1500],v=({focusDelta:p.focus-p.focusB,energy:r.pair?p.energy:b.energy*1e9,peakPower:b.peak,avgPower:b.avg*1e3,waist:b.waist*1e6,na:b.na,alpha:b.alpha/100,beta:b.beta*1e11})[k]??p[k];
+ const init=({focusB:[0,p.depth],focusDelta:[-5,7],delayB:[-40,40],widthB:[.19,10000],layerStart:[p.driftStart,Math.floor((p.depth-p.layerThickness)*1e5)/1e5],focus:[0,p.depth],manualZ:[0,p.depth],width:[.2,10000],pulses:[1,20],lambda:[355,1550],charge:[-1,1],vg:[p.vgMin,p.vgMax],offset:[0,2*b.waist*1e6],trans:[0,1]})[k]||[Math.max(a,v*.5),Math.min(bound,v>0?v*1.5:1)];
+ const [start,end,n,log,ql]=view.settings||[+init[0].toPrecision(6),+init[1].toPrecision(6),9,["width","widthB"].includes(k),p.quality];
  const second=view.second||"";
- const kv=second&&({energy:b.energy*1e9,peakPower:b.peak,avgPower:b.avg*1e3,waist:b.waist*1e6,na:b.na,alpha:b.alpha/100,beta:b.beta*1e11})[second]||p[second]||1;
- const bb=second?L.limits[second]:[0,1];
- const b0=second==="layerStart"?[p.driftStart,p.depth-p.layerThickness]:second==="focus"||second==="manualZ"?[0,p.depth]:second==="width"?[.2,10000]:second==="pulses"?[1,10]:second==="charge"?[-1,1]:kv<0?[kv*1.5,kv*.5]:[Math.max(bb[0],kv*.5),Math.min(bb[1],kv*1.5)];
+ const kv=second&&({focusDelta:p.focus-p.focusB,energy:r.pair?p.energy:b.energy*1e9,peakPower:b.peak,avgPower:b.avg*1e3,waist:b.waist*1e6,na:b.na,alpha:b.alpha/100,beta:b.beta*1e11})[second]||p[second]||1;
+ const bb=second?(L.limits[second]||[-1500,1500]):[0,1];
+ const b0=second==="focusDelta"?[-5,7]:second==="delayB"?[-40,40]:second==="focusB"?[0,p.depth]:second==="widthB"?[.19,10000]:second==="layerStart"?[p.driftStart,p.depth-p.layerThickness]:second==="focus"||second==="manualZ"?[0,p.depth]:second==="width"?[.2,10000]:second==="pulses"?[1,10]:second==="charge"?[-1,1]:kv<0?[kv*1.5,kv*.5]:[Math.max(bb[0],kv*.5),Math.min(bb[1],kv*1.5)];
  const [bfrom,bto,bn,blog]=view.bSettings||[+b0[0].toPrecision(6),+b0[1].toPrecision(6),5,second==="width"];
  const extraAxis='<div class="operation">'+wrap("Вторая ось",ctl("second",{"":"Без второй оси",...keys},second))+
  (second?boxNum("bfrom","От",bfrom)+boxNum("bto","До",bto)+boxNum("bn","Точек",bn)+wrap("Шкала",ctl("bscale",{lin:"Линейная",log:"Логарифм"},blog?"log":"lin")):"")+'</div>';
@@ -363,7 +373,7 @@ function testPanel(r){
   card("Сходимость по сетке",note("Три уровня последовательно повышают разрешение по радиусу, глубине, оптическим кольцам и времени. Сравните интересующую величину на двух последних уровнях.")+
    (gridTest?tableRows(gridTest,{quality:"Уровень",absorbed_nJ:"E, нДж",Tmax_K:"T, К",nMax_cm3:"n, см⁻³",zNt_um:"zₘ, мкм",widthNt_um:"FWHM",transient:"ΔI, "+r.unit,...(p.type==="igbt"?{VCE1_V:"UКЭ, В",t10_1_ns:"t₁₀, нс"}:{mu1_cm2_Vs:"μ",VT1_V:"Vₜ, В"})}):""),'<button data-job id="gridTest">Три сетки</button>')+
   (weak?card("Аналитический предел · два фотона",rows([["Эффективный путь в Si",weak.effective_um,"мкм"],["Без истощения",weak.pairs,"пар",6],["Численное решение",r.generated,"пар",6],["Отклонение",100*weak.relative,"%"]])+note("Формула Б4 отчёта. Для КНИ исключён BOX. При сильном возбуждении и паразитных потерях отклонение включает физическое различие моделей.")):"")+
-  (p.propagation==="wave"?card("Монте-Карло · траектории энергии",note("Проверка по независимым траекториям применима к заданному пучку. В волновом режиме проверяйте аналитический предел, баланс и сходимость по сеткам.")):
+  (r.pair?card("Баланс двух пучков",rows([["Невязка A",c.armA],["Невязка B",c.armB],["Разбиение дозы",c.budgetAB]])+note("Раздельные контрольные опыты доступны в «Пучок → Глубина и ВАХ». Пакеты одного пучка не учитывают изменение плазмы второй компонентой.")):p.propagation==="wave"?card("Монте-Карло · траектории энергии",note("Проверка по независимым траекториям применима к заданному пучку. В волновом режиме проверяйте аналитический предел, баланс и сходимость по сеткам.")):
   card("Монте-Карло · траектории энергии",note("Независимая выборка пути пакета в заданном пучке. Для сравнения обратная связь свободных носителей отключена в обоих решениях. При малом числе событий оценка ошибки ненадёжна.")+
    '<div class="operation">'+boxNum("count","Число историй",a?.count||50000)+boxNum("seed","Начальное число",a?.seed??421)+'<button class="primary" data-job id="mcTest">Проверить</button></div>'+
    (a?twin('<div id="mcPlot" class="plot"></div>','<div>'+rows([["Поглощено · сетка",a.reference,"нДж",6],["Поглощено · МК",a.energy,"нДж",6],["Станд. ошибка",a.stderr,"нДж"],["Поглощений",a.hit],["Вышло",a.pass],["Средняя глубина",a.meanDepth,"мкм"],["Пар · МК",a.pairs]])+(a.caution?note("Менее 30 событий одного типа. Сравните несколько выборок."):"")+'</div>',"split"):""),a?btn("mcCSV","CSV Монте-Карло"):""))+

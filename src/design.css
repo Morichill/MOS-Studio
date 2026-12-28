@@ -82,3 +82,11 @@ nav{gap:clamp(7px,1.14vw,19px)}nav button{white-space:nowrap;flex-shrink:0}
 .yfit{box-sizing:border-box;display:block;width:100%;height:145px;border:1px solid var(--border);border-radius:8px;resize:vertical;padding:10px;font:13px/1.5 Consolas,monospace}
 .yactions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
 
+.dualKey{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:12px;flex-wrap:wrap}
+.dualKey span{font-weight:700;color:#056557;background:#ddf6f1;border-radius:4px;padding:2px 6px}
+.dualKey span:nth-child(3){color:#994810;background:#ffedd5;margin-left:6px}
+#fields details[data-title^="A ·"] summary{color:#057266}
+#fields details[data-title^="B ·"] summary{color:#ae520f}
+#fields details[data-title^="A ·"]{border-left:3px solid #009780}
+#fields details[data-title^="B ·"]{border-left:3px solid #de8834}
+@media(max-width:600px){.dualKey strong{display:none}}

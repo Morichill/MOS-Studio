@@ -1,10 +1,11 @@
 "use strict";
 const L=Laser,D=Device,X=Experiment;
-const examples={mos1550:"МОП · КНИ, 1550 нм",mosVolume:"МОП · объём Si, 800 фс",mosInterface:"МОП · дефекты границы",power:"IGBT · 3300 В, SRH + FS",buried:"IGBT · фокус в базе, 200 фс",mos:"МОП · КНИ, 532 нм",ring:"МОП · кольцо, 10 пс",nano:"МОП · нагрев, 10 нс",sheet:"МОП · заданный слой",gan:"GaN · УФ, 355 нм",tpa:"GaN · два фотона, 600 нм",gaas:"GaAs · ближний ИК, 800 нм",pulseTrain:"GaAs · 20 импульсов",igbt:"IGBT · без новых центров"};
-const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"Антигаусс · диск",flat:"Плоский диск",super:"Супергаусс"},pulse:{satellite:"Гаусс и спутник",gauss:"Гаусс",rect:"Прямоугольник",sech:"sech²",double:"Пара гауссовых"},
+const examples={mosPair:"МОП · два фокуса A + B",wangPair:"Wang 2025 · граница модели",mos1550:"МОП · КНИ, 1550 нм",mosVolume:"МОП · объём Si, 800 фс",mosInterface:"МОП · дефекты границы",power:"IGBT · 3300 В, SRH + FS",buried:"IGBT · фокус в базе, 200 фс",mos:"МОП · КНИ, 532 нм",ring:"МОП · кольцо, 10 пс",nano:"МОП · нагрев, 10 нс",sheet:"МОП · заданный слой",gan:"GaN · УФ, 355 нм",tpa:"GaN · два фотона, 600 нм",gaas:"GaAs · ближний ИК, 800 нм",pulseTrain:"GaAs · 20 импульсов",igbt:"IGBT · без новых центров"};
+const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"Антигаусс · диск",flat:"Плоский диск",super:"Супергаусс"},pulse:{pair:"Два фокуса A + B",satellite:"Гаусс и спутник",gauss:"Гаусс",rect:"Прямоугольник",sech:"sech²",double:"Пара гауссовых"},
  input:{energy:"Энергия импульса",peak:"Пиковая мощность",average:"Средняя мощность",fluence:"Пиковый флюенс в перетяжке"},
  source:{front:"От затвора",back:"С тыла"},focusMode:{waist:"Радиус w₀",na:"Апертура NA"},stack:{soi:"Кремний на изоляторе",bulk:"Объёмный кремний"},
  recombBase:{srh:"SRH и слой",abc:"SRH, слой, B и Оже при p ≈ n"},
+ pairLaw:{wang:"Друде + распад по Wang",abc:"Коэффициенты A, B, C"},
  propagation:{rays:"Заданный пучок",wave:"Волна · Керр и плазма"},
  mosModel:{compact:"Компактная · 2.1",poisson:"Пуассон и ток канала"},
  bodyMode:{tied:"С контактом",floating:"Плавающее"},
@@ -14,16 +15,17 @@ const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"А
 let current=null,draft,worker,task,reference=null,scan=null,mc=null,gridTest=null,filePurpose,tab="silicon",side="device",example="mos1550",dirty=false,timeIdx=0,unitMode={},shownError=false;
 const opts=(obj,value)=>Object.entries(obj).map(([v,t])=>'<option value="'+v+'" '+(String(value)===v?'selected':'')+'>'+t+'</option>').join("");
 const units={width:{"фс":.001,"пс":1,"нс":1000},energy:{"пДж":.001,"нДж":1,"мкДж":1000}};
-function autoUnits(){unitMode={width:draft.width<1?"фс":draft.width>=1000?"нс":"пс",energy:draft.energy<1?"пДж":draft.energy>=1000?"мкДж":"нДж"}}
+units.widthB=units.width;units.energyB=units.energy;
+function autoUnits(){unitMode={widthB:draft.widthB<1?"фс":draft.widthB>=1000?"нс":"пс",energyB:draft.energyB<1?"пДж":draft.energyB>=1000?"мкДж":"нДж",width:draft.width<1?"фс":draft.width>=1000?"нс":"пс",energy:draft.energy<1?"пДж":draft.energy>=1000?"мкДж":"нДж"}}
 const duration=t=>Math.abs(t)<1&&t!==0?fmt(t*1e3,4)+" фс":Math.abs(t)<1000?fmt(t,4)+" пс":fmt(t/1000,4)+" нс";
 const unitFactor=k=>units[k]?.[unitMode[k]]??1;
 function displayInput(x){return (Math.abs(x)>=1e6||Math.abs(x)>0&&Math.abs(x)<.0001)?Number(x.toPrecision(12)).toExponential().replace("e+","e"):Number(x.toPrecision(13))}
 function fields(reset=false){
- const p=draft,is=p.type==="igbt",het=p.type==="gan"||p.type==="gaas",mu="см²/В·с",N="см⁻³",um="мкм",sig="см²",nm="нм",vol="Дж/см³";
+ const p=draft,pair=p.pulse==="pair",wang=pair&&p.pairLaw==="wang",is=p.type==="igbt",het=p.type==="gan"||p.type==="gaas",mu="см²/В·с",N="см⁻³",um="мкм",sig="см²",nm="нм",vol="Дж/см³";
  const old=Array.from($("fields").querySelectorAll("details[open]"),e=>e.dataset.title);
  const group=(name,i,fields,show=true)=>'<details data-title="'+name+'" '+((reset?show:old.includes(name))?'open':'')+'><summary>'+icon(i)+name+'</summary><div class="fields">'+fields+'</div></details>';
  const hint=s=>'<div class="wide hint">'+s+'</div>';
- const sel=(k,t,wide=true)=>'<label class="'+(wide?'wide':'')+'">'+t+'<select data-param="'+k+'">'+opts(k==="damage"&&!(is&&p.solver==="fv")?Object.fromEntries(Object.entries(choices[k]).filter(([a])=>a!=="addedRate")):choices[k],p[k])+'</select></label>';
+ const sel=(k,t,wide=true)=>'<label class="'+(wide?'wide':'')+'">'+t+'<select data-param="'+k+'">'+opts(k==="pulse"&&p.type!=="mos"?Object.fromEntries(Object.entries(choices.pulse).filter(([a])=>a!=="pair")):k==="damage"&&!(is&&p.solver==="fv")?Object.fromEntries(Object.entries(choices[k]).filter(([a])=>a!=="addedRate")):choices[k],p[k])+'</select></label>';
  const num=(k,t,u="",wide=false)=>{
   const f=unitFactor(k),[a,b]=L.limits[k];
   const unit=units[k]?'<select data-unit="'+k+'" aria-label="Единицы">'+opts(Object.fromEntries(Object.keys(units[k]).map(v=>[v,v])),unitMode[k])+'</select>':'<span>'+u+'</span>';
@@ -32,12 +34,17 @@ function fields(reset=false){
  let html="";
  if(side==="laser"){
   const power={energy:["energy","Энергия E"],peak:["peakPower","Пик P","Вт"],average:["avgPower","Средняя P","мВт"],fluence:["fluence","Флюенс F","Дж/см²"]}[p.input];
-  html=group("Импульс","wave",num("lambda","Длина волны",nm)+num("width","Ширина FWHM")+
+  html=(pair?group("Два фокуса","wave",sel("pulse","Во времени")+num("delayB","Задержка B − A","пс")+num("lambda","Длина волны",nm)+hint("Положительная задержка означает, что A приходит первым. Энергии задаются до входных потерь. Отдельный импульс можно выключить нулевой энергией."))+
+   group("A · первый канал","sun",num("energy","Энергия A")+num("width","FWHM A")+num("focus","Фокус A",um)+sel("focusMode","Задать A через",false)+(p.focusMode==="na"?num("na","Апертура A"):num("waist","Радиус A",um)))+
+   group("B · второй канал","sun",num("energyB","Энергия B")+num("widthB","FWHM B")+num("focusB","Фокус B",um)+num("waistB","Радиус B",um))+
+   group("Общая оптика","layers",sel("source","Вход",false)+num("rep","Частота пар","МГц")+sel("shape","Профиль",false)+(p.shape==="super"?num("order","Порядок m"):"")+num("m2","Фактор M²")+sel("propagation","Распространение")+(p.propagation==="wave"?num("kerr","Керр n₂","см²/Вт",true):"")+num("trans","Пропускание","0…1")+hint("Оба фокуса отсчитываются от освещаемой поверхности. Волновой режим требует гауссовой формы, M² = 1 и λ ≥ 1200 нм."))+
+   group("Плазма между пиками","bolt",sel("pairLaw","Оптика и распад")+(wang?num("gammaPair","Распад γ","см³/с")+num("ionShare","Доля на ионизацию","0…1")+hint("γ по рис. S4-1. Эта модель заменяет оптические A, B, C и σ свободных носителей. Эффективность вторичной ионизации — параметр сценария."):"")):
+   group("Импульс","wave",num("lambda","Длина волны",nm)+num("width","Ширина FWHM")+
    sel("pulse","Во времени",false)+sel("shape","В пространстве",false)+(p.shape==="super"?num("order","Порядок m"):"")+(p.pulse==="double"?num("separation","Разнос","× FWHM"):"")+
    (p.pulse==="satellite"?num("satWidth","Спутник","пс")+num("satDelay","Сдвиг","пс")+num("satContrast","Пик спутника / основной","",true)+hint("Отрицательное время задаёт предымпульс. Энергия распределяется между двумя гауссовыми импульсами."): "")+
    sel("input","Способ задания энергии")+num(...power)+num("rep","Частота","МГц")+hint("200 фс — 10 нс. Энергия до потерь. Для пары задаётся ширина каждого пика и общая энергия."))+
-   group("Фокусировка","sun",(!het?sel("propagation","Распространение")+(p.propagation==="wave"?num("kerr","Керр n₂","см²/Вт",true)+hint("Гаусс с M² = 1. Дифракция, эффект Керра и плазменная расфокусировка при λ ≥ 1200 нм."):""):"")+sel("source","Вход",false)+num("focus","Глубина z𝒇",um)+sel("focusMode","Задать через",false)+(p.focusMode==="na"?num("na","Апертура NA"):num("waist","Радиус w₀",um))+num("m2","Фактор M²")+num("trans","Пропускание","0…1")+hint("Глубина z отсчитывается от освещённой грани. Для гаусса w₀ соответствует уровню 1/e²."))+
-   group("Поглощение и отражение","eye",num("reflect","Отражение R")+num("alpha","Межзонное α","см⁻¹")+num("beta","Два фотона β","см/ГВт")+num("parasitic","Потери αₚ","см⁻¹")+num("fca","Свободные носители σ",sig,true)+hint("−1 для R, α или β включает автоматический выбор. β задан приближённо. Значения и формулы приведены на вкладке «Пучок» и в отчёте."),false);
+   group("Фокусировка","sun",(!het?sel("propagation","Распространение")+(p.propagation==="wave"?num("kerr","Керр n₂","см²/Вт",true)+hint("Гаусс с M² = 1. Дифракция, эффект Керра и плазменная расфокусировка при λ ≥ 1200 нм."):""):"")+sel("source","Вход",false)+num("focus","Глубина z𝒇",um)+sel("focusMode","Задать через",false)+(p.focusMode==="na"?num("na","Апертура NA"):num("waist","Радиус w₀",um))+num("m2","Фактор M²")+num("trans","Пропускание","0…1")+hint("Глубина z отсчитывается от освещённой грани. Для гаусса w₀ соответствует уровню 1/e².")))+
+   group("Поглощение и отражение","eye",num("reflect","Отражение R")+num("alpha","Межзонное α","см⁻¹")+num("beta","Два фотона β","см/ГВт")+num("parasitic","Потери αₚ","см⁻¹")+(wang?"":num("fca","Свободные носители σ",sig,true))+hint("−1 для R, α или β включает автоматический выбор. β задан приближённо. Значения и формулы приведены на вкладке «Пучок» и в отчёте."),false);
  }
  if(side==="device"){
   html=group("Геометрия","layers",(p.type==="mos"?sel("mosModel","Модель канала")+sel("stack","Структура")+(p.stack==="soi"?num("film","Плёнка Si",nm)+num("box","SiO₂ (BOX)",nm):""):"")+
@@ -69,8 +76,8 @@ function fields(reset=false){
    group("Исходные ловушки","clock",num("trapSheet","Плотность","см⁻²")+num("capture","Захват σ",sig)+num("emit","Эмиссия τ","пс")+num("trapSign","Заряд / q")+hint("Заполнение изменяет потенциал затвора во время импульса. Центры этого раздела не добавляются к остаточным."));
  }
  if(side==="sim"){
-  html=group("Численный эксперимент","grid",sel("quality","Разрешение сетки")+num("probeZ","Зонд z",um)+num("probeR","Зонд r",um)+num("delay","Срез ВАХ","пс")+num("tail","После света","пс")+hint("Зонд задаёт, где измерять n(t) и T(t). Начало отсчёта времени в центре импульса."))+
-   group("Перенос и рекомбинация","wave",num("D","Диффузия D","см²/с")+num("tau","Время τ₀","нс")+num("B","Коэф. B","см³/с")+num("auger","Оже C","см⁶/с")+num("radEscape","Выход излучения B","0…1",true))+
+  html=group("Численный эксперимент","grid",sel("quality","Разрешение сетки")+num("probeZ","Зонд z",um)+num("probeR","Зонд r",um)+num("delay","Срез ВАХ","пс")+num("tail","После света","пс")+hint("Зонд задаёт, где измерять n(t) и T(t). Нуль времени соответствует центру импульса A для пары."))+
+   group("Перенос и рекомбинация","wave",num("D","Диффузия D","см²/с")+num("tau","Время τ₀","нс")+(wang?hint("τ₀ применяется к фотосбору. Для оптической плазмы задан квадратичный распад в разделе «Лазер»."):num("B","Коэф. B","см³/с")+num("auger","Оже C","см⁶/с")+num("radEscape","Выход излучения B","0…1",true)))+
    group("Релаксация и тепло","sun",num("T0","Начальная T","К")+num("ep","Время τₑₚ","пс")+num("K","Проводимость","Вт/м·К")+num("Cvol","Теплоёмкость","Дж/см³·К")+num("heatSink","Теплоотвод на тыле","МВт/м²·К",true));
  }
  $("fields").innerHTML=html;
@@ -98,7 +105,8 @@ function workerLoop(){
      const r=X.run(p);
      delete r.b.radius;delete r.g.swap;delete r.dev;
      postMessage({result:r});
-   }else if(kind==="mc")postMessage({result:X.mcCheck(p,count,seed)});
+   }else if(kind==="pairControls")postMessage({result:X.pairControls(p,i=>postMessage({progress:i+" / 2"}))});
+   else if(kind==="mc")postMessage({result:X.mcCheck(p,count,seed)});
    else{
      const rows=[];
      for(let v of entries){
@@ -135,6 +143,7 @@ function calculate(keepScan=false){
  try{
    L.validate(draft);
    runJob({kind:"run",p:draft},(r,ms)=>{
+     if(r.pair&&!current?.pair&&side==="laser")tab="beam";
      r.b=L.beam(r.p);r.dev=D.prepare(r);r.ms=ms;
      current=r;
      if(reference&&reference.p.type!==r.p.type)reference=null;
@@ -161,7 +170,7 @@ function init(){
  $("device").innerHTML=opts(Object.fromEntries(Object.entries(L.devices).map(([k,v])=>[k,v.label])),"igbt");
  $("example").innerHTML='<option disabled value="">Свой набор параметров</option>'+opts(examples,example);
  $("device").onchange=e=>openParams(L.preset(e.target.value),e.target.value);
- $("example").onchange=e=>{if(["mos1550","mosInterface","mosVolume"].includes(e.target.value)){side="device";tab="silicon";siliconMode="mos"}if(e.target.value==="buried"){side="laser";tab="map"}if(e.target.value==="power"){side="device";labMode="profile";tab="lab"}openParams(L.preset(e.target.value),e.target.value)};
+ $("example").onchange=e=>{if(["mosPair","wangPair"].includes(e.target.value)){side="laser";tab="beam";pairMode="pulses"}if(["mos1550","mosInterface","mosVolume"].includes(e.target.value)){side="device";tab="silicon";siliconMode="mos"}if(e.target.value==="buried"){side="laser";tab="map"}if(e.target.value==="power"){side="device";labMode="profile";tab="lab"}openParams(L.preset(e.target.value),e.target.value)};
  $("reset").onclick=()=>openParams(L.preset(example||draft.type),example||draft.type);
  document.querySelector(".sectionhead").insertAdjacentHTML("afterbegin",'<button type="button" class="link" id="mobileparam">'+icon("sliders")+'Параметры</button>');
  $("mobileparam").onclick=()=>document.querySelector("aside").classList.toggle("folded");
@@ -178,6 +187,10 @@ function init(){
    if(v.tagName!=="SELECT")return;
    const k=v.dataset.param,u=v.dataset.unit;
    if(u){unitMode[u]=v.value;fields();return}
+   if(k==="pulse"&&v.value==="pair"){
+     if(draft.input!=="energy")draft.energy=L.beam(draft).energy*1e9;
+     draft.input="energy";side="laser";pairMode="pulses";draft.pulse="pair";autoUnits();fields(true);changed();return;
+   }
    if(k){if(k==="shape"&&v.value!=="gauss")draft.propagation="rays";if(k==="solver"&&v.value==="classic"&&draft.damage==="addedRate")draft.damage="off";draft[k]=k==="quality"?+v.value:v.value;fields();changed()}
  };
  $("fields").onclick=e=>{
@@ -193,7 +206,7 @@ function init(){
   draw();
  };
  $("save").onclick=()=>{
-  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.2",params:draft},null,2),"application/json")}
+  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.3",params:draft},null,2),"application/json")}
   catch(e){fail(e)}
  };
  $("download").onclick=()=>{if(current)downloadSheet(exportRows(),tab)};
@@ -208,6 +221,7 @@ function init(){
      if(v.format!=="MOS-Studio/2"||!v.params||Object.keys(v.params).some(k=>!Object.hasOwn(L.defaults,k)))throw Error("Ожидается проект MOS Studio 2.");
      const imported=L.validate({...L.defaults,...v.params});
      customData=null;
+     if(imported.pulse==="pair"){side="laser";tab="beam";pairMode="pulses"}
      openParams(imported);
     }else{
      const pairs=X.parsePairs(str);

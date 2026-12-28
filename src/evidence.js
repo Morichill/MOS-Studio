@@ -46,6 +46,10 @@ function fit(data,ns){
  }).sort((a,b)=>a.G_cm3-b.G_cm3);
  return {y,points,rms:Math.sqrt(points.reduce((s,t)=>s+t.error_cm3**2,0)/points.length)};
 }
-root.SiData={sites,contrast,seeds,wilson,fraction,fit};
+// Fig. 3b marker centres (PMC image, 792 x 414 px). The text separately
+// states 220 nJ for overlap. Preserve both observations without mixing them.
+const focusSeries=[[384.5,68.5],[425.5,87.8],[454.5,109.3],[476.5,138.5],[493,143.5],[507.5,145],[520,138],[529,131],[538.8,111.7]]
+ .map(([px,py])=>({px,py,shift_um:+((px-384.5)/24.15).toFixed(2),threshold_nJ:Math.round(50+(155-py)*150/85.6)}));
+root.SiData={sites,contrast,seeds,focusSeries,wilson,fraction,fit};
 if(typeof module!=="undefined")module.exports=root.SiData;
 })(globalThis);

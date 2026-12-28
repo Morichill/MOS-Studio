@@ -18,7 +18,7 @@ if (!$WixDir) {
     Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
 }
 $WixDir = (Resolve-Path -LiteralPath $WixDir).Path
-$version = '2.2.0'
+$version = '2.3.0'
 $msi = Join-Path $out "MOS-Studio-$version.msi"
 # Per-user component identity follows the installed relative path.
 function Get-ComponentId([string]$Relative) {
@@ -31,6 +31,9 @@ function Get-ComponentId([string]$Relative) {
 }
 $groups = [ordered]@{
     'INSTALLDIR' = @('MOS-Studio-2.html')
+    'DataDir' = @('data\rev23.json','data\wang-focus.csv','data\wang-limit.csv',
+        'data\pair-control.csv','data\pair-depth.csv','data\pair-iv.csv','data\pair-delay.csv',
+        'data\pair-focus.csv','data\pair-mesh.csv','data\pair-variants.csv')
     'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf')
     'ExamplesDir' = @(Get-ChildItem (Join-Path $root 'examples') -File | Where-Object Extension -In '.json','.csv' | Sort-Object Name | ForEach-Object {'examples\'+$_.Name})
     'LegacyDir' = @('legacy\MOS-Studio.html')
@@ -57,7 +60,7 @@ foreach ($group in $groups.GetEnumerator()) {
 }
 $xml = @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-<Product Id="2496E137-8A27-4518-ABDD-FB4A5AA43666" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
+<Product Id="DAE1EF32-9BAA-4E0C-8BA7-8BCD3BC9C741" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
  <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="MOS Studio $version - offline silicon simulator"/>
  <MajorUpgrade DowngradeErrorMessage="A newer MOS Studio is already installed."/>
  <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
@@ -65,6 +68,7 @@ $xml = @"
  <Property Id="ARPURLINFOABOUT" Value="https://github.com/Morichill/MOS-Studio"/>
  <Directory Id="TARGETDIR" Name="SourceDir">
   <Directory Id="LocalAppDataFolder"><Directory Id="INSTALLDIR" Name="MOS Studio">
+   <Directory Id="DataDir" Name="data"/>
    <Directory Id="DocsDir" Name="docs"/>
    <Directory Id="ExamplesDir" Name="examples"/>
    <Directory Id="LegacyDir" Name="legacy">
@@ -85,6 +89,7 @@ $xml = @"
    <RemoveFolder Id="RemoveOldOutputDir" Directory="OldOutputDir" On="uninstall"/>
    <RemoveFolder Id="RemoveOldExamplesDir" Directory="OldExamplesDir" On="uninstall"/>
    <RemoveFolder Id="RemoveLegacyDir" Directory="LegacyDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveDataDir" Directory="DataDir" On="uninstall"/>
    <RemoveFolder Id="RemoveDocsDir" Directory="DocsDir" On="uninstall"/>
    <RemoveFolder Id="RemoveExamplesDir" Directory="ExamplesDir" On="uninstall"/>
    <RemoveFolder Id="RemoveINSTALLDIR" Directory="INSTALLDIR" On="uninstall"/>
