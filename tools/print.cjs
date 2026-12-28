@@ -15,6 +15,9 @@ process.chdir(path.join(__dirname,".."));
     })
    });
    console.log(name,status.map(([i,d,x])=>i+"="+d+(x>2?"W"+x:"")).join(" "));
+   if(status.some(([,gap,overflow])=>gap<0||overflow>2))throw Error("Page overflow in "+name);
+   const broken=await page.evaluate(()=>[...document.querySelectorAll('a[href^="#"]')].filter(a=>!document.getElementById(a.hash.slice(1))).map(a=>a.hash));
+   if(broken.length)throw Error("Missing anchors: "+broken.join(", "));
    const imgs=await page.evaluate(()=>[...document.images].filter(v=>!v.naturalWidth).map(v=>v.src));if(imgs.length)throw Error(imgs.join(", "));
    await page.pdf({path:"docs/"+name+".pdf",printBackground:true,preferCSSPageSize:true,tagged:true,outline:true});
  }
