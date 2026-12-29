@@ -62,7 +62,7 @@ function queues(delays,width){
  let length=0;
  for(let i=0;i<slots.length;i++){offsets[i]=length;length+=slots[i]*width}
  if(length>queueLimit)throw Error("Память оптических задержек превышает предел. Уменьшите сгущение.");
- return {re:vec(length),im:vec(length),
+ return {re:vec(length),im:vec(length),active:new Uint8Array(length/width),
    at:(i,t)=>offsets[i]+(t%slots[i])*width};
 }
 
@@ -77,21 +77,44 @@ function bessel(x){
  }
  return [a/samples,b/samples,d/samples];
 }
-function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start],paraxial=false){
+// Residual at focus after removal of piston and paraxial defocus at a flat interface.
+function pupilPhase(p,b,focus,rho,arm){
+ const collar=arm===0?p.collarA:p.collarB,spherical=arm===0?p.sphericalA:p.sphericalB;
+ const transverse=p.pupilNA*rho,k0=2*pi/(p.lambda*1e-9);
+ let residual=2*pi*spherical*rho**4;
+ if(collar!==1){
+   const silicon=Math.sqrt(1-(transverse/b.n)**2),air=Math.sqrt(1-transverse**2);
+   residual+=(1-collar)*k0*focus*(b.n*(silicon-1)-(air-1)/b.n);
+ }
+ return residual;
+}
+
+function pulseBandwidth(width,chirp){
+ const width0=width/Math.hypot(1,chirp);
+ return {width0,gdd:chirp*width0**2/(4*Math.LN2)};
+}
+
+function chirpPhase(offset,width,chirp){
+ return -2*Math.LN2*chirp*(offset/width)**2;
+}
+
+function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start],paraxial=false,arm=0){
  const n=g.nr,k=2*pi*b.n/(p.lambda*1e-9);
  const z=zLaunch-focus;
  const modes=vector?3:1,re=vec(modes*n),im=vec(modes*n);
  const angle=Math.asin(p.pupilNA/b.n),samples=Math.max(64,Math.ceil(1.4*k*g.rmax*Math.sin(angle)));
+ const pupil=Array.from({length:samples},(_,h)=>{
+   const theta=angle*(h+.5)/samples,s=Math.sin(theta),u=Math.cos(theta);
+   const phase=k*z*(paraxial?-.5*s*s:u-1)+(p.fullPump?pupilPhase(p,b,focus,b.n*s/p.pupilNA,arm):0);
+   return {s,u,wr:s*Math.sqrt(u)*Math.exp(-((k*waist*s/2)**2)),cos:Math.cos(phase),sin:Math.sin(phase)};
+ });
  for(let j=0;j<n;j++){
    const r=g.radius[j],area=Math.sqrt(g.area[j]);
-   for(let h=0;h<samples;h++){
-     const theta=angle*(h+.5)/samples,s=Math.sin(theta),u=Math.cos(theta);
-     const phase=k*z*(paraxial?-.5*s*s:u-1);
-     const weight=s*Math.sqrt(u)*Math.exp(-((k*waist*s/2)**2));
+   for(const {s,u,wr,cos,sin} of pupil){
      const [a,b1,d]=bessel(k*r*s),co=[a*(1+u)/2,b1*s/Math.SQRT2,d*(1-u)/2];
      for(let m=0;m<modes;m++){
-       const i=m*n+j,amp=area*weight*(vector?co[m]:a);
-       re[i]+=amp*Math.cos(phase);im[i]+=amp*Math.sin(phase);
+       const i=m*n+j,amp=area*wr*(vector?co[m]:a);
+       re[i]+=amp*cos;im[i]+=amp*sin;
      }
    }
  }
@@ -105,15 +128,20 @@ function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start],paraxial=fals
 }
 
 // CN for (d²/dr² + (1/r)d/dr - m²/r²)/(2k), in annular power coordinates.
-function diffraction(g,order,distance,k,similarity=false){
- const {nr:n,radius,area,R}=g;
- const step=distance/(4*k),lo=vec(n),diag=vec(n),dr=vec(n),di=vec(n),cr=vec(n),ci=vec(n),wr=vec(n),wi=vec(n);
+function radialStencil(g,order,step,similarity=false){
+ const {nr:n,radius,area,R}=g,lo=vec(n),diag=vec(n);
  for(let j=0;j<n;j++){
    const low=j?2*pi*R[j]/(radius[j]-radius[j-1]):0;
    const high=j+1<n?2*pi*R[j+1]/(radius[j+1]-radius[j]):0;
    lo[j]=j?step*low/Math.sqrt(area[j]*area[j-1]):0;
    diag[j]=-step*((low+high)/area[j]+(order/radius[j])**2+(similarity?4*radius[j]**2:0));
  }
+ return {lo,diag};
+}
+
+function diffraction(g,order,distance,k,similarity=false){
+ const n=g.nr,{lo,diag}=radialStencil(g,order,distance/(4*k),similarity);
+ const dr=vec(n),di=vec(n),cr=vec(n),ci=vec(n),wr=vec(n),wi=vec(n);
  for(let j=0;j<n;j++){
    const a=lo[j],b=lo[j+1]||0,x=1-(j?a*ci[j-1]:0),y=-diag[j]+(j?a*cr[j-1]:0);
    const d=x*x+y*y;
@@ -161,23 +189,82 @@ function clock(p,b,g,time){
  const end=Math.max(p.energy?2*p.width:time.ts[0],p.energyB?p.delayB+2*p.widthB:time.ts[0])*1e-12;
  const count=Math.ceil((end-start)/dt)+1;
  if(count>260000)throw Error("Сократите длительность или разнос импульсов для двунаправленного расчёта.");
- const power=[vec(count),vec(count)];
+ const maxChirp=p.fullPump?Math.max(p.energy?Math.abs(p.chirpA)/p.width:0,p.energyB?Math.abs(p.chirpB)/p.widthB:0):0;
+ if(8*Math.LN2*maxChirp*dt*1e12>=pi)
+   throw Error("Фаза чирпа недоразрешена. Увеличьте временное разрешение оптической сетки по z или уменьшите |C|.");
+ const power=[vec(count),vec(count)],phases=[p.chirpA,p.chirpB].map(chirp=>p.fullPump&&chirp?{re:vec(count),im:vec(count)}:null);
  for(const [a,width,delay,energy] of [[0,p.width,0,p.energy],[1,p.widthB,p.delayB,p.energyB]]){
    let total=0;
    for(let i=0;i<count;i++){
      const x=((start+(i+.5)*dt)*1e12-delay)/width;
-     if(Math.abs(x)<2){power[a][i]=Math.exp(-4*Math.LN2*x*x);total+=power[a][i]*dt}
+     if(Math.abs(x)<2){
+       power[a][i]=Math.exp(-4*Math.LN2*x*x);total+=power[a][i]*dt;
+       if(phases[a]){
+         const angle=chirpPhase(x,1,a?p.chirpB:p.chirpA);
+         phases[a].re[i]=Math.cos(angle);phases[a].im[i]=Math.sin(angle);
+       }
+     }
    }
    if(total)for(let i=0;i<count;i++)power[a][i]*=energy*1e-9*b.eff/total;
  }
- return {dt,start,count,power};
+ return {dt,start,count,power,phases};
+}
+
+// The compact outer-ring operator (I + L W)^-1 L cancels the leading
+// radial difference error. W vanishes in the central rings.
+function correctedDiffraction(g,order,distance,k){
+ const n=g.nr,{lo,diag}=radialStencil(g,order,1),step=distance/(4*k),weight=vec(n);
+ const {innerRings,outerPitch_um}=g.fullRadial;
+ weight.fill((outerPitch_um*1e-6)**2/12,innerRings);
+ const invR=vec(n),invI=vec(n),lowerR=vec(n),lowerI=vec(n),
+   upperR=vec(n),upperI=vec(n),wr=vec(n),wi=vec(n);
+ // Factor I + L W - i step L without forming the dense compact operator.
+ for(let j=0;j<n;j++){
+   const ar=j?lo[j]*weight[j-1]:0,ai=-step*lo[j];
+   lowerR[j]=ar;lowerI[j]=ai;
+   let dr=1+diag[j]*weight[j],di=-step*diag[j];
+   if(j){
+     dr-=ar*upperR[j-1]-ai*upperI[j-1];
+     di-=ar*upperI[j-1]+ai*upperR[j-1];
+   }
+   const norm=dr*dr+di*di;
+   invR[j]=dr/norm;invI[j]=-di/norm;
+   if(j+1<n){
+     const br=lo[j+1]*weight[j+1],bi=-step*lo[j+1];
+     upperR[j]=br*invR[j]-bi*invI[j];upperI[j]=br*invI[j]+bi*invR[j];
+   }
+ }
+ const cos=Math.cos(k*distance),sin=Math.sin(k*distance);
+ return function propagate(re,im,offset){
+   for(let j=0;j<n;j++){
+     const a=offset+j;
+     let rx=diag[j]*re[a],ry=diag[j]*im[a];
+     if(j){rx+=lo[j]*re[a-1];ry+=lo[j]*im[a-1]}
+     if(j+1<n){rx+=lo[j+1]*re[a+1];ry+=lo[j+1]*im[a+1]}
+     let x=-2*step*ry,y=2*step*rx;
+     if(j){
+       x-=lowerR[j]*wr[j-1]-lowerI[j]*wi[j-1];
+       y-=lowerR[j]*wi[j-1]+lowerI[j]*wr[j-1];
+     }
+     wr[j]=x*invR[j]-y*invI[j];wi[j]=y*invR[j]+x*invI[j];
+   }
+   for(let j=n-1;j>=0;j--){
+     if(j<n-1){
+       wr[j]-=upperR[j]*wr[j+1]-upperI[j]*wi[j+1];
+       wi[j]-=upperR[j]*wi[j+1]+upperI[j]*wr[j+1];
+     }
+     const x=re[offset+j]+wr[j],y=im[offset+j]+wi[j];
+     re[offset+j]=x*cos-y*sin;im[offset+j]=x*sin+y*cos;
+   }
+ };
 }
 
 // Subdivide the propagator on long links while retaining the same time of flight.
 function radialLink(p,g,order,distance,k,longest){
  const count=p.fullPump?Math.max(1,Math.min(p.pumpDiffraction,
    Math.ceil(p.pumpDiffraction*Math.abs(distance)/longest))):1;
- const step=diffraction(g,order,distance/count,k);
+ const step=p.fullPump&&p.pumpRadial4?correctedDiffraction(g,order,distance/count,k):
+   diffraction(g,order,distance/count,k);
  if(count===1)return step;
  return (re,im,offset)=>{
    for(let i=0;i<count;i++)step(re,im,offset);
@@ -185,13 +272,13 @@ function radialLink(p,g,order,distance,k,longest){
 }
 
 // Back-propagate the discrete pupil with the same radial operator used by the pump.
-function surfaceLaunch(p,b,g,focus,waist){
+function surfaceLaunch(p,b,g,focus,waist,arm=0){
  const {start:first,sizes,quantum}=g.pump;
  const modes=p.vectorPump?3:1,k=2*pi*b.n/(p.lambda*1e-9);
  const forward=sizes.slice(1).map((size,i)=>sizes[i]+size),longest=Math.max(...forward)*quantum/2;
  let ref=0;
  for(let i=1;i<sizes.length;i++)if(Math.abs(g.z[first+i]-focus)<Math.abs(g.z[first+ref]-focus))ref=i;
- const field=launch(p,b,g,focus,waist,p.vectorPump,g.z[first+ref]);
+ const field=launch(p,b,g,focus,waist,p.vectorPump,g.z[first+ref],false,arm);
  const inverse=new Map([...new Set(forward)].map(d=>
    [d,Array.from({length:modes},(_,m)=>radialLink(p,g,m,-d*quantum/2,k,longest))]));
  for(let i=ref-1;i>=0;i--)for(let m=0;m<modes;m++)inverse.get(forward[i])[m](field.re,field.im,m*g.nr);
@@ -216,13 +303,13 @@ function make(p,b,g,time){
  const longest=Math.max(...forward)*quantum/2;
  const links=new Map(distances.map(d=>[d,Array.from({length:modes},(_,m)=>radialLink(p,g,m,d*quantum/2,k,longest))]));
  const analytic=p.fullPump&&p.pumpLaunch==="surface";
- function incident(focus,waist){
-   return p.fullPump&&!analytic?surfaceLaunch(p,b,g,focus,waist):
-     launch(p,b,g,focus,waist,p.vectorPump,g.z[first],analytic);
+ function incident(focus,waist,arm){
+   return p.fullPump&&!analytic?surfaceLaunch(p,b,g,focus,waist,arm):
+     launch(p,b,g,focus,waist,p.vectorPump,g.z[first],analytic,arm);
  }
- const fieldA=incident(p.focus*1e-6,b.waist);
- const fieldB=p.focusB===p.focus&&b.pair.B.waist===b.waist?fieldA:
-   incident(p.focusB*1e-6,b.pair.B.waist);
+ const fieldA=incident(p.focus*1e-6,b.waist,0);
+ const fieldB=p.focusB===p.focus&&b.pair.B.waist===b.waist&&p.collarA===p.collarB&&p.sphericalA===p.sphericalB?fieldA:
+   incident(p.focusB*1e-6,b.pair.B.waist,1);
  const fields=[fieldA,fieldB];
  const upstream=p.surfacePump&&!p.fullPump?root.Prefocus.make(p,b,g):null;
  const sponge=vec(n);
@@ -267,13 +354,15 @@ function make(p,b,g,time){
    }
  }
 
- function move(re,im,queue,i,direction,target){
+ function move(re,im,queue,i,direction,target,arms){
    const d=direction>0?forward[i]:forward[i-1];
    const port=d==null;
    const offset=port?0:queue.at(i+direction,index+d);
    const attenuation=port?null:damping.get(d),propagate=port?null:links.get(d);
-   let remaining=0;
+   let remaining=0,outgoing=0;
    for(let a=0;a<2;a++){
+     const bit=1<<a;
+     if(!(arms&bit))continue;
      const base=a*modes*n,log=ports[a];
      for(let m=0;m<modes;m++){
        const start=base+m*n;
@@ -287,12 +376,14 @@ function make(p,b,g,time){
          }else{
            const factor=attenuation[j],dest=offset+k;
            queue.re[dest]=re[k]*factor;queue.im[dest]=im[k]*factor;
+           if(queue.re[dest]||queue.im[dest])outgoing|=bit;
            const radial=power*(1-factor*factor)*dt;
            log.radial+=radial;remaining+=power*factor*factor;
          }
        }
      }
    }
+   if(!port)queue.active[offset/span]=outgoing;
    return remaining;
  }
 
@@ -315,19 +406,35 @@ function make(p,b,g,time){
    }
    while(index<limit&&(index<timing.count||live>=empty)){
      const pa=timing.power[0][index]||0,pb=timing.power[1][index]||0;
-     const entranceA=Math.sqrt(pa),entranceB=Math.sqrt(pb);
+     const leftSlot=plus.at(0,index);
+     const injected=(pa?1:0)|(pb?2:0);
+     plus.active[leftSlot/span]=injected;
+     for(let arm=0;arm<2;arm++){
+       if(!(injected&(1<<arm)))continue;
+       const amplitude=Math.sqrt(arm?pb:pa),phase=timing.phases[arm];
+       const real=amplitude*(phase?.re[index]??1),imag=amplitude*(phase?.im[index]??0);
+       for(let h=0;h<modes*n;h++){
+         const a=leftSlot+arm*modes*n+h,{re,im}=input[arm];
+         fr[a]=re[h]*real-im[h]*imag;
+         fi[a]=im[h]*real+re[h]*imag;
+       }
+     }
      ports[0].entered+=pa*dt*powerScale[0];ports[1].entered+=pb*dt*powerScale[1];
      for(let i=0;i<nz;i++){
        const front=plus.at(i,index),rear=minus.at(i,index),z=first+i,d=g.dz[z],peak=pa+pb;
+       const forwardSlot=front/span,backSlot=rear/span;
+       const arms=plus.active[forwardSlot]|minus.active[backSlot];
+       if(!arms)continue;
+       plus.active[forwardSlot]=0;minus.active[backSlot]=0;
+       const firstMode=arms&1?0:modes,lastMode=arms&2?2*modes:modes;
        let incident=0,edge=0,taken=0;
        for(let j=0;j<n;j++){
          const cell=z*n+j,local=i*n+j,area=g.area[j];
          let total=0,back=0,absorbedA=0,absorbedB=0,I=0;
          const ep=plusR[local],ei=plusI[local],op=minusR[local],oi=minusI[local];
-         for(let m=0;m<2*modes;m++){
+         for(let m=firstMode;m<lastMode;m++){
            const h=m*n+j,k=front+h,lane=rear+h;
-           const a=fr[k]+(i===0?(m<modes?input[0].re[h]*entranceA:input[1].re[h-modes*n]*entranceB):0);
-           const b=fi[k]+(i===0?(m<modes?input[0].im[h]*entranceA:input[1].im[h-modes*n]*entranceB):0);
+           const a=fr[k],b=fi[k];
            const l=br[lane],o=bi[lane],evenR=a+l,evenI=b+o,oddR=a-l,oddI=b-o;
            const symmetric=(evenR**2+evenI**2)/2,antisymmetric=(oddR**2+oddI**2)/2;
            const incoming=a*a+b*b+l*l+o*o,backward=l*l+o*o;
@@ -361,8 +468,8 @@ function make(p,b,g,time){
        live-=taken-(i===0?pa*powerScale[0]+pb*powerScale[1]:0);
        if(incident>Math.max(1e-8,peak*1e-4))wave.edgeFraction=Math.max(wave.edgeFraction,edge/incident);
        if(incident){
-         live+=move(x,y,plus,i,1,target);
-         live+=move(u,v,minus,i,-1,target);
+         live+=move(x,y,plus,i,1,target,arms);
+         live+=move(u,v,minus,i,-1,target,arms);
        }
      }
      if(Math.abs(live)<1e-13)live=0;
@@ -401,10 +508,13 @@ function make(p,b,g,time){
    info.radial=ports[0].radial+ports[1].radial;
    const rings=g.fullRadial;
    const pupilPhase=rings?.outerPitch_um?k0*p.pupilNA*rings.outerPitch_um*1e-6:null;
+   const radialSymbol=pupilPhase?2*Math.sin(pupilPhase/2):0;
    const radialMesh=rings?{innerRings:rings.innerRings,outerRings:rings.outerRings,
      innerPitch_um:rings.innerPitch_um,outerPitch_um:rings.outerPitch_um,pupilPhase,
-     pupilLaplacian:pupilPhase?(2*Math.sin(pupilPhase/2)/pupilPhase)**2:null}:null;
-   return {causal:{...info,stored,dt_fs:dt*1e15,full:p.fullPump,radialMesh,inputModel:p.fullPump?p.pumpLaunch:null,radius_um:g.rmax*1e6,left_um:pump.left*1e6,right_um:pump.right*1e6,nz,nr:n,
+     pupilLaplacian:pupilPhase?(radialSymbol/pupilPhase)**2/(p.pumpRadial4?1-radialSymbol**2/12:1):null}:null;
+   return {causal:{...info,stored,dt_fs:dt*1e15,full:p.fullPump,radialMesh,
+      source:p.fullPump?{A:pulseBandwidth(p.width,p.chirpA),B:pulseBandwidth(p.widthB,p.chirpB)}:null,
+      inputModel:p.fullPump?p.pumpLaunch:null,radius_um:g.rmax*1e6,left_um:pump.left*1e6,right_um:pump.right*1e6,nz,nr:n,
       marked:pump.marked,minDz_nm:quantum*1e9,maxDz_nm:Math.max(...sizes)*quantum*1e9,A:upstream?.parts[0]??fields[0].parts,B:upstream?.parts[1]??fields[1].parts},
     upstream:upstream?.stats,
     upstreamAbs:upstream?upstream.stats.absorbed[0]+upstream.stats.absorbed[1]:0,
@@ -467,6 +577,6 @@ function refine(p,pilot){
  }
  return marks;
 }
-root.CausalPump={refine,layout,fullRings,guardQueue,clock,launch,surfaceLaunch,diffraction,radialLink,slab,make};
+root.CausalPump={refine,layout,fullRings,guardQueue,clock,pupilPhase,pulseBandwidth,chirpPhase,launch,surfaceLaunch,diffraction,radialLink,slab,make};
 if(typeof module!=="undefined")module.exports=root.CausalPump;
 })(globalThis);

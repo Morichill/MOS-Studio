@@ -40,7 +40,7 @@ test("Closed forms for linear, two-photon and simultaneous absorption",()=>{
 });
 test("Energy and pair balance, heating and nonnegative states in every example",()=>{
  for(let key in L.presetChanges){
-   const smoke=key==="wangFull"?{energy:.01,energyB:.02,widthB:.4,delayB:.1,tail:3,
+   const smoke=["wangFull","wangPupil"].includes(key)?{chirpB:0,energy:.01,energyB:.02,widthB:.4,delayB:.1,tail:3,
      focus:6,focusB:6,probeZ:6,depth:13,pumpSpan:3}:{};
    const r=run(key,{heatSink:2.5,radEscape:.4,...smoke});
    A.ok(Object.values(r.check).every(e=>e<1e-7),key+" "+JSON.stringify(r.check));

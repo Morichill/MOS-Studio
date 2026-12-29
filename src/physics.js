@@ -19,7 +19,7 @@ const devices={
 };
 const defaults={
  gridZ:1,gridR:1,gridT:1,waveWindow:1,pumpTol:.003,
- outerGridR:1,pumpDiffraction:1,pumpLaunch:"focus",fullPump:false,surfacePump:false,inletMesh:1,pumpSpan:8,pumpRadius:6,pupilNA:.85,vectorPump:true,pumpAdapt:false,adaptPhase:.35,
+ collarA:1,collarB:1,sphericalA:0,sphericalB:0,chirpA:0,chirpB:0,outerGridR:1,pumpDiffraction:1,pumpRadial4:false,pumpLaunch:"focus",fullPump:false,surfacePump:false,inletMesh:1,pumpSpan:8,pumpRadius:6,pupilNA:.85,vectorPump:true,pumpAdapt:false,adaptPhase:.35,
  epLaw:"fixed",emWave:"two",hotD:100,hotV:.5,vCrit:15,phasePower:4,speLength:25,probeTime:.15,probeSpan:6,
  frontModel:"off",meltOptics:"liquid",thSeed:345,thBare:625,siteMix:0,
  energyB:.24,widthB:10,delayB:20,focusB:.12,waistB:.72,pairLaw:"abc",gammaPair:1.7e-9,ionShare:0,
@@ -48,6 +48,9 @@ const presetChanges={
  wangPair:{type:"mos",mosModel:"poisson",stack:"bulk",propagation:"wave",pulse:"pair",pairLaw:"wang",lambda:1550,depth:550,
    focus:300,focusB:295,energy:140,energyB:400,width:.2,widthB:10,delayB:20,waist:.58045,waistB:.58045,probeZ:295,
    vg:.7,vd:.05,vgMax:1.3,vdMax:1.2,L:1,W:3,tox:5,dit0:2e10,damage:"off",pulses:1,rep:.001,tail:1500,delay:20,quality:1},
+ wangPupil:{type:"mos",frontModel:"kinetic",emWave:"causal",fullPump:true,pumpLaunch:"surface",
+   focusB:300,probeZ:300,energyB:400,delayB:20,widthB:11,pumpSpan:9.6,
+   chirpB:-Math.sqrt((11/.19)**2-1),pumpDiffraction:4,tail:15000},
  wangFull:{type:'mos',frontModel:'kinetic',emWave:'causal',fullPump:true,focusB:300,probeZ:300,energyB:700,delayB:-2,tail:15000},
  wangSurface:{type:'mos',frontModel:'kinetic',emWave:'causal',surfacePump:true,focusB:300,probeZ:300,energyB:700,delayB:-2,tail:15000},
  wangCausal:{type:'mos',frontModel:'kinetic',emWave:'causal',focusB:300,probeZ:300,energyB:700,delayB:-2,tail:15000},
@@ -77,10 +80,10 @@ const presetChanges={
 function preset(name="mos"){
  const v=presetChanges[name];if(!v)throw Error("Нет такого примера");
  const type=v.type||"mos",mat=materials[devices[type].mat];
- return {...defaults,profile:[],K:mat.k,Cvol:mat.C/1e6,ep:mat.tep,D:mat.D,B:mat.B,auger:mat.Ca,...presetChanges[type],...(["wangFront","meltCycle","wangMotion","fastFreeze","wangConverge","wangCausal","wangSurface","wangFull"].includes(name)?presetChanges.wangPair:{}),...v};
+ return {...defaults,profile:[],K:mat.k,Cvol:mat.C/1e6,ep:mat.tep,D:mat.D,B:mat.B,auger:mat.Ca,...presetChanges[type],...(["wangFront","meltCycle","wangMotion","fastFreeze","wangConverge","wangCausal","wangSurface","wangFull","wangPupil"].includes(name)?presetChanges.wangPair:{}),...v};
 }
 const limits={
- outerGridR:[.25,4],pumpDiffraction:[1,8],inletMesh:[.5,4],pumpSpan:[2,30],pumpRadius:[2,30],pupilNA:[.05,2],adaptPhase:[.05,1],gridZ:[1,16],gridR:[1,4],gridT:[1,4],waveWindow:[1,2],pumpTol:[.0001,.02],
+ collarA:[0,1.5],collarB:[0,1.5],sphericalA:[-10,10],sphericalB:[-10,10],chirpA:[-200,200],chirpB:[-200,200],outerGridR:[.25,4],pumpDiffraction:[1,8],inletMesh:[.5,4],pumpSpan:[2,30],pumpRadius:[2,30],pupilNA:[.05,2],adaptPhase:[.05,1],gridZ:[1,16],gridR:[1,4],gridT:[1,4],waveWindow:[1,2],pumpTol:[.0001,.02],
  hotD:[0,30000],hotV:[.01,5],vCrit:[1,200],phasePower:[1,12],speLength:[1,5000],probeTime:[-1e5,1e5],probeSpan:[.2,12],
  thSeed:[.001,1e7],thBare:[.001,1e7],siteMix:[0,1],
  energyB:[0,1e7],widthB:[.19,10000],delayB:[-1e5,1e5],focusB:[-500,1000],waistB:[.04,1000],gammaPair:[0,1e-5],ionShare:[0,1],
@@ -106,7 +109,10 @@ function validate(p){
   if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||(["pulses","quality","order","gridZ","gridR","gridT","pumpDiffraction"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" ∈ ["+a+" … "+b+"]");
  }
  for(const [k,keys] of Object.entries(enums))if(!keys.includes(p[k]))throw Error("Неизвестный параметр "+k);
- if(typeof p.vectorPump!=="boolean"||typeof p.pumpAdapt!=="boolean"||typeof p.surfacePump!=="boolean"||typeof p.fullPump!=="boolean")throw Error("Проверьте настройку поляризации.");
+ if(typeof p.vectorPump!=="boolean"||typeof p.pumpAdapt!=="boolean"||typeof p.surfacePump!=="boolean"||typeof p.fullPump!=="boolean"||typeof p.pumpRadial4!=="boolean")throw Error("Проверьте настройку поляризации.");
+ const shaped=p.pulse==="pair"&&p.fullPump&&p.frontModel==="kinetic"&&p.emWave==="causal";
+ if(shaped&&p.pupilNA>1&&(p.collarA!==1||p.collarB!==1))
+   throw Error("Для остатка аберрации на границе воздух–Si требуется NA ≤ 1.");
  if(p.pulse==="pair"){
   if(p.frontModel==="kinetic"&&p.emWave==="causal"&&(p.propagation!=="wave"||p.gridZ>4||Math.max(p.focus,p.focusB)>p.depth||Math.min(p.focus,p.focusB)<0))
     throw Error("Для двунаправленного режима выберите волновой пучок, фокусы внутри Si и сгущение z до 4.");

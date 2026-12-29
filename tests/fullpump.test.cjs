@@ -136,3 +136,61 @@ test("Full-window adaptation resolves axial contrast gradients without refining 
  assert.equal(refined.pump.left,nominal.pump.left);
  assert.equal(refined.pump.right,nominal.pump.right);
 });
+
+
+test("The collar removes interface aberration and the residual starts at fourth order",()=>{
+ const p={...model(),collarA:0,collarB:1},b=L.beam(p),focus=300e-6;
+ assert.equal(C.pupilPhase(p,b,focus,0,0),0);
+ assert.equal(C.pupilPhase(p,b,focus,1,1),0);
+ const edge=C.pupilPhase(p,b,focus,1,0);
+ assert.ok(edge>0);
+ const small=C.pupilPhase(p,b,focus,.1,0);
+ assert.ok(Math.abs(C.pupilPhase(p,b,focus,.05,0)/small-1/16)<.001);
+ const residual=C.pupilPhase({...p,sphericalB:.25},b,focus,1,1);
+ assert.ok(Math.abs(residual-Math.PI/2)<1e-14);
+});
+
+test("The Gaussian chirp preserves injected pulse energy and reports signed GDD",()=>{
+ const p=model({chirpB:-12}),b=L.beam(p),g=L.mesh(p,b),time=L.timeline(p,b);
+ const t=C.clock(p,b,g,time),power=t.power[1];
+ let energy=0;
+ for(let i=0;i<power.length;i++){
+   if(!power[i])continue;
+   energy+=power[i]*t.dt*(t.phases[1].re[i]**2+t.phases[1].im[i]**2);
+ }
+ assert.ok(Math.abs(energy/(p.energyB*1e-9*b.eff)-1)<1e-11);
+ assert.ok(C.pulseBandwidth(p.widthB,p.chirpB).gdd<0);
+ assert.ok(Math.abs(C.pulseBandwidth(p.widthB,p.chirpB).width0*Math.hypot(1,p.chirpB)-p.widthB)<1e-14);
+ assert.ok(Math.abs(C.chirpPhase(.2,.4,-12)+C.chirpPhase(.2,.4,12))<1e-14);
+});
+
+test("The outer-ring dispersion correction is unitary and reversible",()=>{
+ const p=model({pumpRadial4:true,pumpDiffraction:2}),b=L.beam(p),g=L.mesh(p,b);
+ const k=2*Math.PI*b.n/(p.lambda*1e-9),distance=3.2e-6;
+ for(let m=0;m<3;m++){
+   const re=Float64Array.from(g.radius,r=>Math.sin(1e6*r)),im=Float64Array.from(g.radius,r=>Math.cos(1.3e6*r));
+   const a=re.slice(),l=im.slice();
+   const forward=C.radialLink(p,g,m,distance,k,distance),backward=C.radialLink(p,g,m,-distance,k,distance);
+   forward(re,im,0);
+   assert.ok(Math.abs(re.reduce((sum,v,i)=>sum+v*v+im[i]*im[i],0)-a.reduce((sum,v,i)=>sum+v*v+l[i]*l[i],0))<1e-10);
+   backward(re,im,0);
+   for(let j=0;j<re.length;j++){
+     assert.ok(Math.abs(re[j]-a[j])<1e-11);
+     assert.ok(Math.abs(im[j]-l[j])<1e-11);
+   }
+ }
+});
+
+test("A chirped aberrated input transports both arms through the normal entry point",()=>{
+ const p=model({energy:.05,energyB:.07,width:.2,widthB:.35,chirpB:-3,collarA:.9,sphericalB:.1,pumpRadial4:true,pumpLaunch:"surface"});
+ const r=X.run(p);
+ assert.ok(r.pair.A.absorbed>0&&r.pair.B.absorbed>0);
+ assert.ok(r.pair.causal.source.B.gdd<0);
+ assert.ok(Math.max(...Object.values(r.check))<1e-8);
+});
+
+
+test("The envelope clock rejects an aliased source chirp",()=>{
+ const p=model({chirpA:200}),b=L.beam(p),g=L.mesh(p,b);
+ assert.throws(()=>C.clock(p,b,g,L.timeline(p,b)),/Фаза чирпа недоразрешена/);
+});

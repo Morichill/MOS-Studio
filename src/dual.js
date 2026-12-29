@@ -123,7 +123,8 @@ function dualPanel(r){
      ["Мельчайший шаг z",causal.minDz_nm,"нм"],["Крупнейший шаг z",causal.maxDz_nm,"нм"],
      ["Шаг поля",causal.dt_fs,"фс"],["Отмеченных для сгущения интервалов",causal.marked],
      ["Доля продольной компоненты A на входе",100*causal.A[1],"%"],
-     ["Ушло радиально",causal.radial*1e9,"нДж"],["Остаток поля",causal.stored*1e9,"нДж"]
+     ["Ушло радиально",causal.radial*1e9,"нДж"],["Остаток поля",causal.stored*1e9,"нДж"],
+     ...(causal.source?[["GDD A",causal.source.A.gdd,"пс²"],["GDD B",causal.source.B.gdd,"пс²"]]:[])
    ])):it?card("Согласование встречного поля",rows([
      ["Ячеек по z",r.g.nz],["Колец вещества",r.g.nr],["Шагов времени",r.signal.length-1],
      ["Максимум итераций",it.maxIterations],["Шагов вне допуска",it.failed],
