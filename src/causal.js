@@ -16,10 +16,16 @@ function layout(p,b,original,marks=[]){
  for(let i=0;i<cells;){
    const z=left+(i+.5)*quantum;
    const distance=Math.min(Math.abs(z-focus)/b.zr,Math.abs(z-second)/b.pair.B.zr);
-   const refined=marks.some(([lo,hi])=>z+3*quantum>=lo&&z<=hi);
-   const target=p.fullPump&&i===0?1:refined||distance<1.6?1:distance<3.2?2:
+   const legacyRefined=!p.fullPump&&marks.some(([lo,hi])=>z+3*quantum>=lo&&z<=hi);
+   const target=p.fullPump&&i===0?1:legacyRefined||distance<1.6?1:distance<3.2?2:
      !p.fullPump||distance<6?4:distance<12?8:16;
-   const size=Math.min(target,cells-i);
+   let size=Math.min(target,cells-i);
+   if(p.fullPump){
+     const layerLeft=left+i*quantum;
+     for(const [lo,hi,maximum=1] of marks){
+       if(layerLeft<hi-1e-12&&layerLeft+size*quantum>lo+1e-12)size=Math.min(size,maximum);
+     }
+   }
    sizes.push(size);i+=size;faces.push(left+i*quantum);
  }
  const before=[...original].filter(z=>z<left-1e-12);
@@ -34,16 +40,28 @@ function fullRings(p,b){
  const outer=(p.pumpRadius+1.18*cone*Math.max(p.focus,p.focusB))*1e-6;
  const inner=Math.min(outer,Math.max(4e-6,9*Math.min(b.waist,b.pair.B.waist)));
  const ni=Math.ceil(inner/(.24e-6/p.gridR));
- const no=Math.ceil((outer-inner)/(.85e-6/p.gridR));
- return Float64Array.from(Array.from({length:ni+no+1},(_,j)=>
-   j<=ni?inner*j/ni:inner+(outer-inner)*(j-ni)/no));
+ const no=Math.ceil((outer-inner)/(.85e-6/(p.gridR*p.outerGridR)));
+ const edges=Float64Array.from({length:ni+no+1},(_,j)=>
+   j<=ni?inner*j/ni:inner+(outer-inner)*(j-ni)/no);
+ return {edges,innerRings:ni,outerRings:no,innerPitch_um:1e6*inner/ni,
+   outerPitch_um:no?1e6*(outer-inner)/no:null};
+}
+
+const queueLimit=28e6;
+
+function guardQueue(pump,nr,vector){
+ const sizes=pump.sizes;
+ const total=sizes.reduce((sum,size)=>sum+size,0);
+ const ticks=2*total-sizes[0]-sizes.at(-1)+sizes.length;
+ if(ticks*nr*(vector?6:2)>queueLimit)
+   throw Error("Память оптических задержек превышает предел. Уменьшите сгущение.");
 }
 
 function queues(delays,width){
  const slots=delays.map(x=>(x||0)+1), offsets=new Uint32Array(slots.length);
  let length=0;
  for(let i=0;i<slots.length;i++){offsets[i]=length;length+=slots[i]*width}
- if(length>28e6)throw Error("Память оптических задержек превышает предел. Уменьшите сгущение.");
+ if(length>queueLimit)throw Error("Память оптических задержек превышает предел. Уменьшите сгущение.");
  return {re:vec(length),im:vec(length),
    at:(i,t)=>offsets[i]+(t%slots[i])*width};
 }
@@ -59,7 +77,7 @@ function bessel(x){
  }
  return [a/samples,b/samples,d/samples];
 }
-function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start]){
+function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start],paraxial=false){
  const n=g.nr,k=2*pi*b.n/(p.lambda*1e-9);
  const z=zLaunch-focus;
  const modes=vector?3:1,re=vec(modes*n),im=vec(modes*n);
@@ -68,7 +86,7 @@ function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start]){
    const r=g.radius[j],area=Math.sqrt(g.area[j]);
    for(let h=0;h<samples;h++){
      const theta=angle*(h+.5)/samples,s=Math.sin(theta),u=Math.cos(theta);
-     const phase=k*z*(u-1);
+     const phase=k*z*(paraxial?-.5*s*s:u-1);
      const weight=s*Math.sqrt(u)*Math.exp(-((k*waist*s/2)**2));
      const [a,b1,d]=bessel(k*r*s),co=[a*(1+u)/2,b1*s/Math.SQRT2,d*(1-u)/2];
      for(let m=0;m<modes;m++){
@@ -155,6 +173,31 @@ function clock(p,b,g,time){
  return {dt,start,count,power};
 }
 
+// Subdivide the propagator on long links while retaining the same time of flight.
+function radialLink(p,g,order,distance,k,longest){
+ const count=p.fullPump?Math.max(1,Math.min(p.pumpDiffraction,
+   Math.ceil(p.pumpDiffraction*Math.abs(distance)/longest))):1;
+ const step=diffraction(g,order,distance/count,k);
+ if(count===1)return step;
+ return (re,im,offset)=>{
+   for(let i=0;i<count;i++)step(re,im,offset);
+ };
+}
+
+// Back-propagate the discrete pupil with the same radial operator used by the pump.
+function surfaceLaunch(p,b,g,focus,waist){
+ const {start:first,sizes,quantum}=g.pump;
+ const modes=p.vectorPump?3:1,k=2*pi*b.n/(p.lambda*1e-9);
+ const forward=sizes.slice(1).map((size,i)=>sizes[i]+size),longest=Math.max(...forward)*quantum/2;
+ let ref=0;
+ for(let i=1;i<sizes.length;i++)if(Math.abs(g.z[first+i]-focus)<Math.abs(g.z[first+ref]-focus))ref=i;
+ const field=launch(p,b,g,focus,waist,p.vectorPump,g.z[first+ref]);
+ const inverse=new Map([...new Set(forward)].map(d=>
+   [d,Array.from({length:modes},(_,m)=>radialLink(p,g,m,-d*quantum/2,k,longest))]));
+ for(let i=ref-1;i>=0;i--)for(let m=0;m<modes;m++)inverse.get(forward[i])[m](field.re,field.im,m*g.nr);
+ return field;
+}
+
 function make(p,b,g,time){
  const {nr:n,pump}=g, {start:first,sizes,tick:dt,quantum}=pump, nz=sizes.length;
  const modes=p.vectorPump?3:1, span=2*modes*n, cells=n*nz;
@@ -170,17 +213,17 @@ function make(p,b,g,time){
  const k0=2*pi/(p.lambda*1e-9),k=k0*b.n,w=k0*c,collision=3e14;
  const de=q*q/(e0*.18*9.1093837e-31*(w*w+collision*collision));
  const distances=[...new Set(forward)];
- const links=new Map(distances.map(d=>[d,Array.from({length:modes},(_,m)=>diffraction(g,m,d*quantum/2,k))]));
- function incidentField(focus,waist){
-   if(!p.fullPump)return launch(p,b,g,focus,waist,p.vectorPump);
-   let ref=0;
-   for(let i=1;i<nz;i++)if(Math.abs(g.z[first+i]-focus)<Math.abs(g.z[first+ref]-focus))ref=i;
-   const field=launch(p,b,g,focus,waist,p.vectorPump,g.z[first+ref]);
-   const inverse=new Map(distances.map(d=>[d,Array.from({length:modes},(_,m)=>diffraction(g,m,-d*quantum/2,k))]));
-   for(let i=ref-1;i>=0;i--)for(let m=0;m<modes;m++)inverse.get(forward[i])[m](field.re,field.im,m*n);
-   return field;
+ const longest=Math.max(...forward)*quantum/2;
+ const links=new Map(distances.map(d=>[d,Array.from({length:modes},(_,m)=>radialLink(p,g,m,d*quantum/2,k,longest))]));
+ const analytic=p.fullPump&&p.pumpLaunch==="surface";
+ function incident(focus,waist){
+   return p.fullPump&&!analytic?surfaceLaunch(p,b,g,focus,waist):
+     launch(p,b,g,focus,waist,p.vectorPump,g.z[first],analytic);
  }
- const fields=[incidentField(p.focus*1e-6,b.waist),incidentField(p.focusB*1e-6,b.pair.B.waist)];
+ const fieldA=incident(p.focus*1e-6,b.waist);
+ const fieldB=p.focusB===p.focus&&b.pair.B.waist===b.waist?fieldA:
+   incident(p.focusB*1e-6,b.pair.B.waist);
+ const fields=[fieldA,fieldB];
  const upstream=p.surfacePump&&!p.fullPump?root.Prefocus.make(p,b,g):null;
  const sponge=vec(n);
  for(let j=0;j<n;j++)sponge[j]=3e5*Math.max(0,(g.radius[j]/g.rmax-.78)/.22)**3;
@@ -356,7 +399,12 @@ function make(p,b,g,time){
    for(const v of [energyA,energyB,fromA,fromB])for(let i=0;i<v.length;i++)v[i]*=1e-6;
    const peak=v=>L.peakZone(g,v).z;
    info.radial=ports[0].radial+ports[1].radial;
-   return {causal:{...info,stored,dt_fs:dt*1e15,full:p.fullPump,radius_um:g.rmax*1e6,left_um:pump.left*1e6,right_um:pump.right*1e6,nz,nr:n,
+   const rings=g.fullRadial;
+   const pupilPhase=rings?.outerPitch_um?k0*p.pupilNA*rings.outerPitch_um*1e-6:null;
+   const radialMesh=rings?{innerRings:rings.innerRings,outerRings:rings.outerRings,
+     innerPitch_um:rings.innerPitch_um,outerPitch_um:rings.outerPitch_um,pupilPhase,
+     pupilLaplacian:pupilPhase?(2*Math.sin(pupilPhase/2)/pupilPhase)**2:null}:null;
+   return {causal:{...info,stored,dt_fs:dt*1e15,full:p.fullPump,radialMesh,inputModel:p.fullPump?p.pumpLaunch:null,radius_um:g.rmax*1e6,left_um:pump.left*1e6,right_um:pump.right*1e6,nz,nr:n,
       marked:pump.marked,minDz_nm:quantum*1e9,maxDz_nm:Math.max(...sizes)*quantum*1e9,A:upstream?.parts[0]??fields[0].parts,B:upstream?.parts[1]??fields[1].parts},
     upstream:upstream?.stats,
     upstreamAbs:upstream?upstream.stats.absorbed[0]+upstream.stats.absorbed[1]:0,
@@ -367,9 +415,41 @@ function make(p,b,g,time){
  }
  return {step,finish,tags,birthA,phase:{kerr:0,drude:0,wave},returned:()=>({returnA,returnB})};
 }
+// A uniform plasma slab is solved exactly by the axial two-port.
+// Refine where the pilot permittivity varies between adjacent slab centres.
+function gradeFull(p,pilot,coupling,k0){
+ const {g,b,field}=pilot,{start,sizes}=g.pump,{nr}=g,end=start+sizes.length;
+ const quantum=.40e-6/p.gridZ,padding=.60e-6,marks=[];
+ const liquid=p.meltOptics==="liquid";
+ const gradients=vec(sizes.length);
+ for(let i=start;i<end-1;i++){
+   let largest=0;
+   for(let j=0;j<nr;j++){
+     const a=i*nr+j,next=a+nr;
+     const plasma=coupling*1e6*Math.abs(field.nMax[next]-field.nMax[a]);
+     const phase=liquid?104*Math.abs(field.melt[next]-field.melt[a]):0;
+     largest=Math.max(largest,plasma+phase);
+   }
+   const gradient=largest/(g.z[i+1]-g.z[i]),local=i-start;
+   gradients[local]=Math.max(gradients[local],gradient);
+   gradients[local+1]=Math.max(gradients[local+1],gradient);
+ }
+ for(let i=start;i<end;i++){
+   const h=Math.sqrt(p.adaptPhase*b.n/(k0*gradients[i-start]));
+   let maximum=16;
+   while(maximum>1&&maximum*quantum>h)maximum/=2;
+   if(maximum===16)continue;
+   const left=g.Z[i]-padding,right=g.Z[i+1]+padding,last=marks.at(-1);
+   if(last&&last[1]>=left&&last[2]===maximum)last[1]=Math.max(last[1],right);
+   else marks.push([left,right,maximum]);
+ }
+ return marks;
+}
+
 function refine(p,pilot){
  const {g,b,field}=pilot,k0=2*pi/(p.lambda*1e-9),w=k0*c;
  const coupling=q*q/(e0*.18*9.1093837e-31*(w*w+9e28));
+ if(p.fullPump)return gradeFull(p,pilot,coupling,k0);
  const padding=.60e-6,marks=[];
  const {start,sizes}=g.pump;
  for(let i=start;i<start+sizes.length;i++){
@@ -387,6 +467,6 @@ function refine(p,pilot){
  }
  return marks;
 }
-root.CausalPump={refine,layout,fullRings,clock,launch,diffraction,slab,make};
+root.CausalPump={refine,layout,fullRings,guardQueue,clock,launch,surfaceLaunch,diffraction,radialLink,slab,make};
 if(typeof module!=="undefined")module.exports=root.CausalPump;
 })(globalThis);

@@ -183,7 +183,7 @@ function summary(r){
  }
  if(r.pair?.causal){
    const m=r.pair.causal;
-   Object.assign(s,{pumpFull:m.full,pumpRadius_um:m.radius_um,pumpMinDz_nm:m.minDz_nm,pumpMaxDz_nm:m.maxDz_nm,pumpAdaptive:p.pumpAdapt,pumpMarked:m.marked,pumpVector:p.vectorPump,pumpZCells:m.nz,
+   Object.assign(s,{pumpFull:m.full,pumpInput:m.inputModel,pumpDiffraction:p.pumpDiffraction,pumpRadius_um:m.radius_um,...(m.radialMesh||{}),pumpMinDz_nm:m.minDz_nm,pumpMaxDz_nm:m.maxDz_nm,pumpAdaptive:p.pumpAdapt,pumpMarked:m.marked,pumpVector:p.vectorPump,pumpZCells:m.nz,
      pumpRCells:m.nr,pumpStep_fs:m.dt_fs,pumpLeft_um:m.left_um,pumpRight_um:m.right_um,
      pumpRadial_nJ:m.radial*1e9,pumpStored_nJ:m.stored*1e9,pumpLag:m.iteration,pumpLongitudinalA:m.A[1]});
  }

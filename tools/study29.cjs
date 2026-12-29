@@ -28,9 +28,17 @@ if(!groups[group])throw Error("Choose base, window, mesh, adaptive, reference, c
 const selected=groups[group].slice(+first,last==null?undefined:+last);
 if(!selected.length)throw Error("No matching cases.");
 const file=last==null&&first==="0"?`data/full-${group==="deepWeak"?"deep-weak":group}.csv`:`../.work/v29/${group}-${first}-${last}.csv`;
+fs.mkdirSync(path.dirname(file),{recursive:true});
 const rows=[];
 for(const [caseName,change] of selected){
- const p={...preset,...change},r=X.run(p),s=X.summary(r),v=r.pair.causal;
+ const p={...preset,...change};
+ let lastStage="",last=-1;
+ const progress=(stage,fraction)=>{
+   if(stage!==lastStage){lastStage=stage;last=-1;}
+   const tick=fraction==null?10:Math.floor(10*fraction);
+   if(tick>last){last=tick;console.error(caseName,stage,tick*10+"%");}
+ };
+ const r=X.run(p,progress),s=X.summary(r),v=r.pair.causal;
  let before=0,beforeN=0,beforeT=0;
  for(let i=0;i<r.g.nz&&r.g.z[i]<(Math.min(p.focus,p.focusB)-3)*1e-6;i++){
    for(let j=0;j<r.g.nr;j++){

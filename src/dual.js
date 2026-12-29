@@ -116,6 +116,10 @@ function dualPanel(r){
    const solver=causal?card(causal.full?"Двунаправленная накачка от поверхности":"Двунаправленная накачка",rows([
      ["Левый порт",causal.left_um,"мкм"],["Правый порт",causal.right_um,"мкм"],
      ["Ячеек по z",causal.nz],["Колец",causal.nr],["Радиус области",causal.radius_um,"мкм"],
+     ...(causal.radialMesh?[["Шаг у оси",causal.radialMesh.innerPitch_um,"мкм"],
+       ["Шаг внешних колец",causal.radialMesh.outerPitch_um,"мкм"],
+       ["Фаза на внешнее кольцо",causal.radialMesh.pupilPhase,"рад"],
+       ["Отношение дискретного k⊥² к непрерывному",causal.radialMesh.pupilLaplacian]]:[]),
      ["Мельчайший шаг z",causal.minDz_nm,"нм"],["Крупнейший шаг z",causal.maxDz_nm,"нм"],
      ["Шаг поля",causal.dt_fs,"фс"],["Отмеченных для сгущения интервалов",causal.marked],
      ["Доля продольной компоненты A на входе",100*causal.A[1],"%"],

@@ -5,6 +5,7 @@ const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"А
  input:{energy:"Энергия импульса",peak:"Пиковая мощность",average:"Средняя мощность",fluence:"Пиковый флюенс в перетяжке"},
  source:{front:"От затвора",back:"С тыла"},focusMode:{waist:"Радиус w₀",na:"Апертура NA"},stack:{soi:"Кремний на изоляторе",bulk:"Объёмный кремний"},
  recombBase:{srh:"SRH и слой",abc:"SRH, слой, B и Оже при p ≈ n"},
+ pumpLaunch:{focus:"Из фокальной плоскости",surface:"Угловой спектр на поверхности"},
  fullPump:{true:"Единая область от поверхности",false:"Двунаправленное окно вокруг фокусов"},
  surfacePump:{true:"От поверхности кремния",false:"Заданный угловой спектр на порте"},
  vectorPump:{true:"Круговая, три гармоники",false:"Скалярное поле"},pumpAdapt:{true:"Сгущение по предварительному полю",false:"Сгущение около фокусов"},
@@ -47,7 +48,7 @@ function fields(reset=false){
    group("Общая оптика","layers",sel("source","Вход",false)+num("rep","Частота пар","МГц")+sel("shape","Профиль",false)+(p.shape==="super"?num("order","Порядок m"):"")+num("m2","Фактор M²")+sel("propagation","Распространение")+(p.propagation==="wave"?num("kerr","Керр n₂","см²/Вт",true):"")+num("trans","Пропускание","0…1")+hint("Оба фокуса отсчитываются от освещаемой поверхности. Волновой режим требует гауссовой формы, M² = 1 и λ ≥ 1200 нм."))+
    group("Плазма между пиками","bolt",sel("pairLaw","Оптика и распад")+(wang?num("gammaPair","Распад γ","см³/с")+num("ionShare","Доля на ионизацию","0…1")+hint("γ по рис. S4-1. Эта модель заменяет оптические A, B, C и σ свободных носителей. Эффективность вторичной ионизации — параметр сценария."):""))+
    (wang?group("Фронт и фазы","layers",sel("frontModel","Расчёт в объёмном Si")+(["coupled","heat","kinetic"].includes(p.frontModel)?sel("meltOptics","Оптика при плавлении"):"")+hint("1200…1600 нм, T₀ ≥ 298 К. Для плавления используется энтальпия Si по NIST вместо заданной теплоёмкости.")):"")+
-   (wang&&p.frontModel==="kinetic"?group("Энергия и волны","wave",sel("emWave","Поле накачки")+sel("epLaw","Обмен с решёткой")+(p.epLaw==="density"?hint("От τₑₚ до 3τₑₚ при n = 2…4·10²⁰ см⁻³. Для проверки по Swain задайте τₑₚ = 0,4 пс в расчёте."):"")+num("hotD","Перенос Dᴇ","см²/с")+num("hotV","Масштаб vᴇ","мкм/пс")+(p.emWave==="causal"?sel("fullPump","Оптическая область")+num("pumpSpan",p.fullPump?"Запас после фокуса":"Запас до портов",um)+num("pumpRadius",p.fullPump?"Запас радиуса за конусом":"Радиус области",um)+num("pupilNA","Апертура зрачка")+sel("vectorPump","Поляризация")+(!p.fullPump?sel("surfacePump","Входное поле")+(p.surfacePump?num("inletMesh","Сгущение до порта","×"):""):""):num("probeTime","Пик зонда","пс")+num("probeSpan","Длина окна",um)+hint("Зонд 80 фс. Положение z, r и время обмена τₑₚ задаются в настройках расчёта.")))+
+   (wang&&p.frontModel==="kinetic"?group("Энергия и волны","wave",sel("emWave","Поле накачки")+sel("epLaw","Обмен с решёткой")+(p.epLaw==="density"?hint("От τₑₚ до 3τₑₚ при n = 2…4·10²⁰ см⁻³. Для проверки по Swain задайте τₑₚ = 0,4 пс в расчёте."):"")+num("hotD","Перенос Dᴇ","см²/с")+num("hotV","Масштаб vᴇ","мкм/пс")+(p.emWave==="causal"?sel("fullPump","Оптическая область")+(p.fullPump?num("outerGridR","Доп. сгущение внешних колец","×")+num("pumpDiffraction","Подшаги дифракции длинного звена")+sel("pumpLaunch","Задание входного поля")+hint("Внешний шаг делится на произведение множителей по r и для внешних колец."):"")+num("pumpSpan",p.fullPump?"Запас после фокуса":"Запас до портов",um)+num("pumpRadius",p.fullPump?"Запас радиуса за конусом":"Радиус области",um)+num("pupilNA","Апертура зрачка")+sel("vectorPump","Поляризация")+(!p.fullPump?sel("surfacePump","Входное поле")+(p.surfacePump?num("inletMesh","Сгущение до порта","×"):""):""):num("probeTime","Пик зонда","пс")+num("probeSpan","Длина окна",um)+hint("Зонд 80 фс. Положение z, r и время обмена τₑₚ задаются в настройках расчёта.")))+
     group("Рост и закалка","layers",num("vCrit","Скорость vс","м/с")+num("phasePower","Показатель m")+num("speLength","Длина роста",nm,true)+hint("Параметры кинетики заданы как сценарий. Изменение порогов ниже не влияет на фазовые доли.")):"")+
    group("Проверка порога","curve",num("thBare","Без A","нДж")+num("thSeed","С плазмой","нДж")+num("siteMix","Перекрытие χ","0…1",true)+hint("Только для вкладки «Подавление». Оптические пороги для B. Исходные оценки по рис. 2b Wang.")):
    group("Импульс","wave",num("lambda","Длина волны",nm)+num("width","Ширина FWHM")+
@@ -224,7 +225,7 @@ function init(){
   draw();
  };
  $("save").onclick=()=>{
-  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.9",params:draft},null,2),"application/json")}
+  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.10",params:draft},null,2),"application/json")}
   catch(e){fail(e)}
  };
  $("download").onclick=()=>{if(current)downloadSheet(exportRows(),tab)};

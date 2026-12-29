@@ -19,7 +19,7 @@ const devices={
 };
 const defaults={
  gridZ:1,gridR:1,gridT:1,waveWindow:1,pumpTol:.003,
- fullPump:false,surfacePump:false,inletMesh:1,pumpSpan:8,pumpRadius:6,pupilNA:.85,vectorPump:true,pumpAdapt:false,adaptPhase:.35,
+ outerGridR:1,pumpDiffraction:1,pumpLaunch:"focus",fullPump:false,surfacePump:false,inletMesh:1,pumpSpan:8,pumpRadius:6,pupilNA:.85,vectorPump:true,pumpAdapt:false,adaptPhase:.35,
  epLaw:"fixed",emWave:"two",hotD:100,hotV:.5,vCrit:15,phasePower:4,speLength:25,probeTime:.15,probeSpan:6,
  frontModel:"off",meltOptics:"liquid",thSeed:345,thBare:625,siteMix:0,
  energyB:.24,widthB:10,delayB:20,focusB:.12,waistB:.72,pairLaw:"abc",gammaPair:1.7e-9,ionShare:0,
@@ -80,7 +80,7 @@ function preset(name="mos"){
  return {...defaults,profile:[],K:mat.k,Cvol:mat.C/1e6,ep:mat.tep,D:mat.D,B:mat.B,auger:mat.Ca,...presetChanges[type],...(["wangFront","meltCycle","wangMotion","fastFreeze","wangConverge","wangCausal","wangSurface","wangFull"].includes(name)?presetChanges.wangPair:{}),...v};
 }
 const limits={
- inletMesh:[.5,4],pumpSpan:[2,30],pumpRadius:[2,30],pupilNA:[.05,2],adaptPhase:[.05,1],gridZ:[1,16],gridR:[1,4],gridT:[1,4],waveWindow:[1,2],pumpTol:[.0001,.02],
+ outerGridR:[.25,4],pumpDiffraction:[1,8],inletMesh:[.5,4],pumpSpan:[2,30],pumpRadius:[2,30],pupilNA:[.05,2],adaptPhase:[.05,1],gridZ:[1,16],gridR:[1,4],gridT:[1,4],waveWindow:[1,2],pumpTol:[.0001,.02],
  hotD:[0,30000],hotV:[.01,5],vCrit:[1,200],phasePower:[1,12],speLength:[1,5000],probeTime:[-1e5,1e5],probeSpan:[.2,12],
  thSeed:[.001,1e7],thBare:[.001,1e7],siteMix:[0,1],
  energyB:[0,1e7],widthB:[.19,10000],delayB:[-1e5,1e5],focusB:[-500,1000],waistB:[.04,1000],gammaPair:[0,1e-5],ionShare:[0,1],
@@ -99,11 +99,11 @@ const limits={
  pulses:[1,1e9],Us:[1e-8,1e7],exponent:[.5,8],ceiling:[0,1e22],activation:[.01,6],freq:[1e6,1e16],retention:[0,1],
  manualZ:[0,1000],manualSigma:[.0005,250],manualN:[0,1e22],scatter:[1e10,1e23],charge:[-1,1],sigma:[0,1e-10],thvel:[1e4,1e9],tmob:[0,4],contact:[0,1e4],rc:[0,1e8],bulkMu:[1,2000],bulkMup:[1,1000],offExtract:[0,1e6],quality:[1,3],tail:[.1,1e8],delay:[-100000,1e8]
 };
-const enums={epLaw:["fixed","density"],emWave:["two","linear","forward","iterated","causal"],frontModel:["off","reflect","heat","coupled","kinetic"],meltOptics:["solid","liquid"],pairLaw:["wang","abc"],propagation:["rays","wave"],mosModel:["compact","poisson"],bodyMode:["tied","floating"],recombBase:["srh","abc"],solver:["classic","fv"],type:Object.keys(devices),shape:["gauss","ring","super","flat","inverse"],pulse:["gauss","sech","rect","double","satellite","pair"],
+const enums={pumpLaunch:["focus","surface"],epLaw:["fixed","density"],emWave:["two","linear","forward","iterated","causal"],frontModel:["off","reflect","heat","coupled","kinetic"],meltOptics:["solid","liquid"],pairLaw:["wang","abc"],propagation:["rays","wave"],mosModel:["compact","poisson"],bodyMode:["tied","floating"],recombBase:["srh","abc"],solver:["classic","fv"],type:Object.keys(devices),shape:["gauss","ring","super","flat","inverse"],pulse:["gauss","sech","rect","double","satellite","pair"],
  input:["energy","peak","average","fluence"],stack:["soi","bulk"],focusMode:["waist","na"],damage:["off","yield","dose","thermal","manual","measured","addedRate"],source:["front","back"]};
 function validate(p){
  for(const [k,[a,b]] of Object.entries(limits)){
-  if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||(["pulses","quality","order","gridZ","gridR","gridT"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" ∈ ["+a+" … "+b+"]");
+  if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||(["pulses","quality","order","gridZ","gridR","gridT","pumpDiffraction"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" ∈ ["+a+" … "+b+"]");
  }
  for(const [k,keys] of Object.entries(enums))if(!keys.includes(p[k]))throw Error("Неизвестный параметр "+k);
  if(typeof p.vectorPump!=="boolean"||typeof p.pumpAdapt!=="boolean"||typeof p.surfacePump!=="boolean"||typeof p.fullPump!=="boolean")throw Error("Проверьте настройку поляризации.");
@@ -282,8 +282,10 @@ function mesh(p,b,marks){
    Z=Float64Array.from(nested);
  }
  const radialFactor=kinetic?p.gridR:1;
- const fullR=pump&&p.fullPump?root.CausalPump.fullRings(p,b):null;
+ const fullRadial=pump&&p.fullPump?root.CausalPump.fullRings(p,b):null;
+ const fullR=fullRadial?.edges;
  const nz=Z.length-1, nr=fullR?fullR.length-1:Math.round((p.propagation==="wave"?62:44)*factor)*radialFactor, rays=Math.round((p.propagation==="wave"?70:44)*factor)*radialFactor;
+ if(pump)root.CausalPump.guardQueue(pump,nr,p.vectorPump);
  const maxW=Math.max(b.radius(0),b.radius(depth),b2?.radius(0)||0,b2?.radius(depth)||0);
  const rmax=fullR?fullR.at(-1):pump?p.pumpRadius*1e-6:Math.max(b.uMax*maxW*1.001,4*Math.max(b.waist,b2?.waist||0),Math.sqrt(4*p.K/(p.Cvol*1e6)*(p.tail+2*b.extent*p.width)*1e-12)*2);
  const R=vec(nr+1),area=vec(nr),radius=vec(nr),fraction=vec(nr);
@@ -314,7 +316,7 @@ function mesh(p,b,marks){
  }
  if(norm===0||readDepth===0)throw Error("Электрически активная область не разрешена сеткой.");
  for(let i=0;i<nz;i++)gate[i]/=norm;
- return {R,Z,nz,nr,rays,depth,rmax,pump,k:nz*nr,z,x,dz,radius,area,volume,fraction,media,K,cv,diff,gate,active,read,readDepth,front,back,swap};
+ return {R,Z,nz,nr,rays,depth,rmax,pump,fullRadial,k:nz*nr,z,x,dz,radius,area,volume,fraction,media,K,cv,diff,gate,active,read,readDepth,front,back,swap};
 }
 
 // Conservative remap between diverging ray tubes and a fixed cylindrical grid.

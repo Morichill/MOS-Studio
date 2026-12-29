@@ -26,7 +26,10 @@ test("Surface-to-focus pump generates carriers and heat before the old handoff",
  }
  assert.ok(absorbed>0&&carriers>0&&temperature>0);
  assert.ok(Math.max(...Object.values(r.check))<1e-8);
- assert.equal(X.summary(r).pumpFull,true);
+ const row=X.summary(r);
+ assert.equal(row.pumpFull,true);
+ assert.ok(row.innerPitch_um<=.24&&row.outerPitch_um<=.85);
+ assert.ok(row.pupilLaplacian<1&&row.pupilLaplacian>0);
 });
 
 test("A longer matched window preserves the weak near-focus response",()=>{
@@ -69,4 +72,67 @@ test("The short material time step follows the pulse to a 300 µm focus",()=>{
    assert.ok(x-t.ts[i-1]<=p.width/9+1e-12);
  }
  assert.ok(t.ts.at(-1)>b.pair.right+p.tail+arrival);
+});
+
+
+test("Peripheral and central annular spacings can be refined independently",()=>{
+ const p=model({focus:25,focusB:25,probeZ:25,depth:32});
+ const meshFor=v=>L.mesh(v,L.beam(v));
+ const base=meshFor(p),inner=meshFor({...p,gridR:2,outerGridR:.5}),outer=meshFor({...p,outerGridR:2});
+ assert.equal(base.rmax,inner.rmax);
+ assert.equal(base.rmax,outer.rmax);
+ assert.equal(base.fullRadial.innerPitch_um,outer.fullRadial.innerPitch_um);
+ assert.equal(base.fullRadial.outerPitch_um,inner.fullRadial.outerPitch_um);
+ assert.ok(inner.fullRadial.innerPitch_um<base.fullRadial.innerPitch_um*.52);
+ assert.ok(outer.fullRadial.outerPitch_um<base.fullRadial.outerPitch_um*.52);
+ assert.throws(()=>L.validate({...p,outerGridR:0}),/outerGridR/);
+});
+
+test("The entrance pupil reverses to the specified focal field on the mixed grid",()=>{
+ const p=model({outerGridR:2,pumpDiffraction:4}),b=L.beam(p),g=L.mesh(p,b),focus=p.focus*1e-6;
+ const k=2*Math.PI*b.n/(p.lambda*1e-9),modes=3;
+ const f=C.surfaceLaunch(p,b,g,focus,b.waist);
+ let ref=0;
+ for(let i=1;i<g.pump.sizes.length;i++)if(Math.abs(g.z[i]-focus)<Math.abs(g.z[ref]-focus))ref=i;
+ const expected=C.launch(p,b,g,focus,b.waist,p.vectorPump,g.z[ref]);
+ const links=g.pump.sizes.slice(1).map((size,i)=>(size+g.pump.sizes[i])*g.pump.quantum/2);
+ const longest=Math.max(...links);
+ for(let i=0;i<ref;i++){
+   for(let m=0;m<modes;m++)C.radialLink(p,g,m,links[i],k,longest)(f.re,f.im,m*g.nr);
+ }
+ for(let i=0;i<f.re.length;i++){
+   assert.ok(Math.abs(f.re[i]-expected.re[i])<1e-10);
+   assert.ok(Math.abs(f.im[i]-expected.im[i])<1e-10);
+ }
+});
+
+
+test("An analytical surface pupil uses the same conservative split-link transport",()=>{
+ const r=X.run(model({pumpLaunch:"surface",outerGridR:2,pumpDiffraction:4}));
+ assert.equal(r.pair.causal.inputModel,"surface");
+ assert.equal(X.summary(r).pumpDiffraction,4);
+ assert.ok(r.absorbed>0);
+ assert.ok(Math.max(...Object.values(r.check))<1e-8);
+});
+
+
+test("Oversized combinations are rejected before material-grid allocation",()=>{
+ const p={...L.preset("wangFull"),focus:500,focusB:500,gridZ:4,gridR:4,outerGridR:4};
+ assert.throws(()=>L.mesh(p,L.beam(p)),/Память оптических задержек/);
+});
+
+test("Full-window adaptation resolves axial contrast gradients without refining uniform plasma",()=>{
+ const p=model({focus:25,focusB:25,probeZ:25,depth:32,gridZ:2,pumpAdapt:true});
+ const coarse={...p,gridZ:1},b=L.beam(coarse),g=L.mesh(coarse,b);
+ const pilot={g,b,field:{nMax:L.vec(g.k).fill(1e21),melt:L.vec(g.k)}};
+ assert.deepEqual(C.refine(p,pilot),[]);
+ const layer=Math.floor(g.pump.sizes.length/2);
+ pilot.field.nMax[layer*g.nr]=0;
+ const marks=C.refine(p,pilot);
+ const nominal=L.mesh(p,b),refined=L.mesh(p,b,marks);
+ assert.ok(marks.some(v=>v[2]===1));
+ assert.ok(refined.pump.sizes.length>nominal.pump.sizes.length);
+ assert.ok(refined.pump.sizes.some(v=>v>4));
+ assert.equal(refined.pump.left,nominal.pump.left);
+ assert.equal(refined.pump.right,nominal.pump.right);
 });

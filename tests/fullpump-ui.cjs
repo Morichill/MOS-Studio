@@ -12,7 +12,7 @@ process.chdir(path.join(__dirname,".."));
    page.on("pageerror",e=>errors.push(String(e)));
    await page.goto(pathToFileURL(path.resolve("MOS-Studio-2.html")).href);
    await page.waitForFunction(()=>current&&!worker);
-   const mini=await page.evaluate(()=>JSON.stringify({format:"MOS-Studio/2",version:"2.9",
+   const mini=await page.evaluate(()=>JSON.stringify({format:"MOS-Studio/2",version:"2.10",
      params:{...L.preset("wangFull"),energy:.01,energyB:0,widthB:.2,delayB:0,tail:3,pumpSpan:3,focus:10,focusB:10,probeZ:10,depth:20}}));
    const click=k=>page.locator(k).first().click({timeout:5000});
    await page.locator("#openFile").setInputFiles({name:"causal.json",mimeType:"application/json",buffer:Buffer.from(mini)});
@@ -25,11 +25,20 @@ process.chdir(path.join(__dirname,".."));
      await page.setViewportSize({width:1060,height:1010});
      await page.locator("#panel .card").first().screenshot({path:process.env.MOS_FULL_SHOT});
    }
+   const rings=await page.evaluate(()=>current.pair.causal.radialMesh);
+   await page.locator("[data-param=outerGridR]").fill("2");
+   await page.locator("[data-param=pumpDiffraction]").fill("2");
+   await page.selectOption("[data-param=pumpLaunch]","surface");
+   await click("#run");
+   await page.waitForFunction(()=>!worker&&current?.p.outerGridR===2&&current.p.pumpDiffraction===2&&current.pair.causal.inputModel==="surface",null,{timeout:60000});
+   const refined=await page.evaluate(()=>current.pair.causal.radialMesh);
+   assert.equal(refined.innerPitch_um,rings.innerPitch_um);
+   assert.ok(refined.outerPitch_um<rings.outerPitch_um);
    await page.selectOption("[data-param=fullPump]","false");
    await click("#run");
    await page.waitForFunction(()=>!worker&&current?.pair?.causal&&!current.p.fullPump,null,{timeout:60000});
    assert.ok(await page.evaluate(()=>current.pair.causal.left_um>0));
    assert.deepEqual(errors,[]);
-   console.log("2.9 surface-to-focus UI passed");
+   console.log("2.10 surface-to-focus radial mesh UI passed");
  }finally{await browser.close()}
 })().catch(err=>{console.error(err);process.exit(1)});
