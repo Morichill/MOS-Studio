@@ -1,0 +1,348 @@
+/* Causal narrowband bidirectional pump. Each spatial face is crossed by
+   power-normalized complex envelopes. Losses are accounted for in the axial layers,
+   radial sponge and ports. Material variables are stepped by the main solver. */
+(function(root){
+"use strict";
+const L=root.Laser||require("./physics.js");
+const {pi,c,q,e0,vec}=L;
+
+function layout(p,b,original,marks=[]){
+ const quantum=.20e-6/p.gridZ, focus=p.focus*1e-6, second=p.focusB*1e-6;
+ const left=Math.max(0,Math.min(focus,second)-p.pumpSpan*1e-6);
+ const right=Math.min(p.depth*1e-6,Math.max(focus,second)+p.pumpSpan*1e-6);
+ const cells=Math.floor((right-left)/quantum);
+ if(cells<4||cells>2400)throw Error("Измените длину или разрешение оптической области.");
+ const sizes=[],faces=[left];
+ for(let i=0;i<cells;){
+   const z=left+(i+.5)*quantum;
+   const distance=Math.min(Math.abs(z-focus)/b.zr,Math.abs(z-second)/b.pair.B.zr);
+   const refined=marks.some(([lo,hi])=>z+3*quantum>=lo&&z<=hi);
+   const target=refined||distance<1.6?1:distance<3.2?2:4;
+   const size=Math.min(target,cells-i);
+   sizes.push(size);i+=size;faces.push(left+i*quantum);
+ }
+ const before=[...original].filter(z=>z<left-1e-12);
+ const after=[...original].filter(z=>z>faces.at(-1)+1e-12);
+ return {Z:Float64Array.from([...before,...faces,...after]),start:before.length,sizes,
+   tick:quantum*b.n/(2*c),left,right:faces.at(-1),quantum,marked:marks.length};
+}
+
+function bessel(x){
+ if(Math.abs(x)<.01)return [1-x*x/4,x*(.5-x*x/16),x*x/8];
+ // Integral for integer-order cylindrical harmonics. Used only at launch.
+ let a=0,b=0,d=0;
+ const samples=Math.max(64,Math.ceil(1.4*Math.abs(x)));
+ for(let j=0;j<samples;j++){
+   const t=pi*(j+.5)/samples,y=x*Math.sin(t);
+   a+=Math.cos(y);b+=Math.cos(t-y);d+=Math.cos(2*t-y);
+ }
+ return [a/samples,b/samples,d/samples];
+}
+function launch(p,b,g,focus,waist,vector){
+ const n=g.nr,k=2*pi*b.n/(p.lambda*1e-9);
+ const z=g.z[g.pump.start]-focus;
+ const modes=vector?3:1,re=vec(modes*n),im=vec(modes*n);
+ const angle=Math.asin(p.pupilNA/b.n),samples=Math.max(64,Math.ceil(1.4*k*g.rmax*Math.sin(angle)));
+ for(let j=0;j<n;j++){
+   const r=g.radius[j],area=Math.sqrt(g.area[j]);
+   for(let h=0;h<samples;h++){
+     const theta=angle*(h+.5)/samples,s=Math.sin(theta),u=Math.cos(theta);
+     const phase=k*z*(u-1);
+     const weight=s*Math.sqrt(u)*Math.exp(-((k*waist*s/2)**2));
+     const [a,b1,d]=bessel(k*r*s),co=[a*(1+u)/2,b1*s/Math.SQRT2,d*(1-u)/2];
+     for(let m=0;m<modes;m++){
+       const i=m*n+j,amp=area*weight*(vector?co[m]:a);
+       re[i]+=amp*Math.cos(phase);im[i]+=amp*Math.sin(phase);
+     }
+   }
+ }
+ let power=0;
+ for(let i=0;i<re.length;i++)power+=re[i]**2+im[i]**2;
+ const norm=1/Math.sqrt(power),parts=[0,0,0];
+ for(let i=0;i<re.length;i++){
+   re[i]*=norm;im[i]*=norm;parts[Math.floor(i/n)]+=re[i]**2+im[i]**2;
+ }
+ return {re,im,parts};
+}
+
+// CN for (d²/dr² + (1/r)d/dr - m²/r²)/(2k), in annular power coordinates.
+function diffraction(g,order,distance,k){
+ const {nr:n,radius,area,R}=g;
+ const step=distance/(4*k),lo=vec(n),diag=vec(n),dr=vec(n),di=vec(n),cr=vec(n),ci=vec(n),wr=vec(n),wi=vec(n);
+ for(let j=0;j<n;j++){
+   const low=j?2*pi*R[j]/(radius[j]-radius[j-1]):0;
+   const high=j+1<n?2*pi*R[j+1]/(radius[j+1]-radius[j]):0;
+   lo[j]=j?step*low/Math.sqrt(area[j]*area[j-1]):0;
+   diag[j]=-step*((low+high)/area[j]+(order/radius[j])**2);
+ }
+ for(let j=0;j<n;j++){
+   const a=lo[j],b=lo[j+1]||0,x=1-(j?a*ci[j-1]:0),y=-diag[j]+(j?a*cr[j-1]:0);
+   const d=x*x+y*y;
+   dr[j]=x/d;di[j]=-y/d;cr[j]=b*di[j];ci[j]=-b*dr[j];
+ }
+ const cos=Math.cos(k*distance),sin=Math.sin(k*distance);
+ return function propagate(re,im,offset){
+   for(let j=0;j<n;j++){
+     const a=lo[j],x=re[offset+j]-(j?a*wi[j-1]:0),y=im[offset+j]+(j?a*wr[j-1]:0);
+     wr[j]=x*dr[j]-y*di[j];wi[j]=y*dr[j]+x*di[j];
+   }
+   for(let j=n-1;j>=0;j--){
+     if(j<n-1){wr[j]-=cr[j]*wr[j+1]-ci[j]*wi[j+1];wi[j]-=ci[j]*wr[j+1]+cr[j]*wi[j+1]}
+     const x=2*wr[j]-re[offset+j],y=2*wi[j]-im[offset+j];
+     re[offset+j]=x*cos-y*sin;im[offset+j]=x*sin+y*cos;
+   }
+ };
+}
+
+// Exact harmonic two-port of one uniform slab, de-embedded to its centre.
+function slab(background,k0,d,re,im){
+ const magnitude=Math.hypot(re,im);
+ const nr0=Math.sqrt((magnitude+re)/2),ni0=Math.sqrt((magnitude-re)/2);
+ const nr=re>=0?nr0:im/(2*ni0),ni=re<0?ni0:nr0?im/(2*nr0):0;
+ const div=(a,b,c,d)=>[(a*c+b*d)/(c*c+d*d),(b*c-a*d)/(c*c+d*d)];
+ const prod=(a,b,c,d)=>[a*c-b*d,a*d+b*c];
+ if(!magnitude){
+   const angle=k0*background*d,v=div(2,angle,2,-angle);
+   const C=Math.cos(angle),S=-Math.sin(angle);
+   return [C,S,...prod(v[0],v[1],C,S)];
+ }
+ const [rr,ri]=div(background-nr,-ni,background+nr,ni);
+ const phase=k0*d*nr,atten=Math.exp(-k0*d*ni);
+ const pr=atten*Math.cos(phase),pi=atten*Math.sin(phase);
+ const [r2r,r2i]=prod(rr,ri,rr,ri),[p2r,p2i]=prod(pr,pi,pr,pi);
+ const [dr,di]=prod(r2r,r2i,p2r,p2i);
+ const [ar,ai]=prod(1-r2r,-r2i,pr,pi),[br,bi]=prod(rr,ri,1-p2r,-p2i);
+ const [tr,ti]=div(ar,ai,1-dr,-di),[xr,xi]=div(br,bi,1-dr,-di);
+ const a0=k0*background*d,c0=Math.cos(a0),s0=-Math.sin(a0);
+ return [...prod(tr+xr,ti+xi,c0,s0),...prod(tr-xr,ti-xi,c0,s0)];
+}
+
+function clock(p,b,g,time){
+ const dt=g.pump.tick, start=time.ts[0]*1e-12;
+ const end=Math.max(p.energy?2*p.width:time.ts[0],p.energyB?p.delayB+2*p.widthB:time.ts[0])*1e-12;
+ const count=Math.ceil((end-start)/dt)+1;
+ if(count>260000)throw Error("Сократите длительность или разнос импульсов для двунаправленного расчёта.");
+ const power=[vec(count),vec(count)];
+ for(const [a,width,delay,energy] of [[0,p.width,0,p.energy],[1,p.widthB,p.delayB,p.energyB]]){
+   let total=0;
+   for(let i=0;i<count;i++){
+     const x=((start+(i+.5)*dt)*1e12-delay)/width;
+     if(Math.abs(x)<2){power[a][i]=Math.exp(-4*Math.LN2*x*x);total+=power[a][i]*dt}
+   }
+   if(total)for(let i=0;i<count;i++)power[a][i]*=energy*1e-9*b.eff/total;
+ }
+ return {dt,start,count,power};
+}
+
+function make(p,b,g,time){
+ const {nr:n,pump}=g, {start:first,sizes,tick:dt,quantum}=pump, nz=sizes.length;
+ const modes=p.vectorPump?3:1, span=2*modes*n, cells=n*nz, cap=9, stride=nz*span;
+ const fr=vec(cap*stride),fi=vec(cap*stride),br=vec(cap*stride),bi=vec(cap*stride);
+ const x=vec(span),y=vec(span),u=vec(span),v=vec(span);
+ const plusR=vec(cells),plusI=vec(cells),minusR=vec(cells),minusI=vec(cells);
+ const lostPlus=vec(cells),lostMinus=vec(cells),evenGain=vec(cells),oddGain=vec(cells);
+ const alpha=vec(cells),liquidLoss=vec(cells),drudeLoss=vec(cells),twoLoss=vec(cells),phase=vec(cells),fluence=vec(cells);
+ let oldBatch=0;
+ const modelError=vec(cells);
+ const forward=Array.from({length:nz-1},(_,i)=>sizes[i]+sizes[i+1]);
+ const k0=2*pi/(p.lambda*1e-9),k=k0*b.n,w=k0*c,collision=3e14;
+ const de=q*q/(e0*.18*9.1093837e-31*(w*w+collision*collision));
+ const fields=[launch(p,b,g,p.focus*1e-6,b.waist,p.vectorPump),
+   launch(p,b,g,p.focusB*1e-6,b.pair.B.waist,p.vectorPump)];
+ const links=Array.from({length:8},(_,d)=>Array.from({length:modes},(_,m)=>diffraction(g,m,(d+1)*quantum/2,k)));
+ const sponge=vec(n);
+ for(let j=0;j<n;j++)sponge[j]=3e5*Math.max(0,(g.radius[j]/g.rmax-.78)/.22)**3;
+ const damping=Array.from({length:8},(_,d)=>Float64Array.from(sponge,x=>Math.exp(-x*(d+1)*quantum/4)));
+ const timing=clock(p,b,g,time), empty=Math.max(1e-12,b.peak*1e-12), tags=vec(g.k),birthA=vec(g.k),energyA=vec(g.k),energyB=vec(g.k),
+   fromA=vec(g.k),fromB=vec(g.k),backWave=vec(g.k);
+ const ports=Array.from({length:2},()=>({entered:0,absorbed:0,transmitted:0,reflected:0,radial:0}));
+ const wave={edgeFraction:0,maxPhaseStep:0,peakTransmission:0}, info={ticks:0,iteration:0,radial:0};
+ let index=0,live=0,returnA=0,returnB=0,plasmaAbs=0,liquidAbs=0,crossTPA=0,impactPairs=0;
+
+ function medium(density,liquid){
+   for(let i=0;i<nz;i++){
+     const z=first+i,d=g.dz[z],weight=k0*d/b.n;
+     for(let j=0;j<n;j++){
+       const local=i*n+j,cell=z*n+j,f=p.meltOptics==="liquid"?liquid[cell]:0;
+       const s=de*density[cell]*(1-f);
+       const I=oldBatch?fluence[local]/oldBatch:0;
+       const dn=2*b.n*p.kerr*1e-4*I;
+       const real=b.n*b.n-s+f*(7.1**2-7.2**2-b.n**2)+dn;
+       drudeLoss[local]=s*collision/w;
+       liquidLoss[local]=f*2*7.1*7.2;
+       alpha[local]=b.n*b.alpha/k0;
+       twoLoss[local]=b.n*b.beta*(1-f)*I/k0;
+       const im=drudeLoss[local]+liquidLoss[local]+alpha[local]+twoLoss[local]+b.n*p.parasitic*100/k0;
+       const actual=slab(b.n,k0,d,real,im);
+       const delta=Math.max(im,1e-5);
+       const probe=delta===im?actual:slab(b.n,k0,d,real,delta);
+       plusR[local]=actual[0];plusI[local]=actual[1];minusR[local]=actual[2];minusI[local]=actual[3];
+       lostPlus[local]=Math.max(0,1-actual[0]**2-actual[1]**2);
+       lostMinus[local]=Math.max(0,1-actual[2]**2-actual[3]**2);
+       evenGain[local]=Math.max(0,1-probe[0]**2-probe[1]**2)/(weight*delta);
+       oddGain[local]=Math.max(0,1-probe[2]**2-probe[3]**2)/(weight*delta);
+       alpha[local]=im?alpha[local]/im:0;
+       twoLoss[local]=im?twoLoss[local]/im:0;
+       drudeLoss[local]=im?drudeLoss[local]/im:0;
+       liquidLoss[local]=im?liquidLoss[local]/im:0;
+       phase[local]=.5*weight*Math.abs(real-b.n*b.n);
+       modelError[local]=I;
+       fluence[local]=0;
+     }
+   }
+ }
+
+ function move(re,im,bufferR,bufferI,i,direction,target){
+   const d=direction>0?forward[i]:forward[i-1];
+   const port=d==null;
+   const offset=port?0:((index+d)%cap)*stride+(i+direction)*span;
+   const attenuation=port?null:damping[d-1];
+   let remaining=0;
+   for(let a=0;a<2;a++){
+     const base=a*modes*n,log=ports[a];
+     for(let m=0;m<modes;m++){
+       const start=base+m*n;
+       if(!port)links[d-1][m](re,im,start);
+       for(let j=0;j<n;j++){
+         const k=start+j,power=re[k]**2+im[k]**2;
+         if(port){
+           const energy=power*dt;
+           if(direction>0){log.transmitted+=energy;target.transmitted+=energy}
+           else {log.reflected+=energy;if(a===0)returnA+=energy;else returnB+=energy}
+         }else{
+           const factor=attenuation[j],dest=offset+k;
+           bufferR[dest]=re[k]*factor;bufferI[dest]=im[k]*factor;
+           const radial=power*(1-factor*factor)*dt;
+           log.radial+=radial;remaining+=power*factor*factor;
+         }
+       }
+     }
+   }
+   return remaining;
+ }
+
+ function step(s,dtMaterial,density,dN,dU,F,liquid){
+   const target={one:0,two:0,passive:0,generated:0,transmitted:0};
+   returnA=returnB=0;birthA.fill(0);
+   const limit=Math.floor((time.ts[s]*1e-12-timing.start)/dt+.5);
+   if(index>=timing.count&&live<empty)return target;
+   if(index>=limit)return target;
+   medium(density,liquid);
+   const start=index;
+   while(index<limit&&(index<timing.count||live>=empty)){
+     const pa=timing.power[0][index]||0,pb=timing.power[1][index]||0;
+     const entranceA=Math.sqrt(pa),entranceB=Math.sqrt(pb);
+     ports[0].entered+=pa*dt;ports[1].entered+=pb*dt;
+     const slot=(index%cap)*stride;
+     for(let i=0;i<nz;i++){
+       const base=slot+i*span,z=first+i,d=g.dz[z],peak=pa+pb;
+       let incident=0,edge=0,taken=0;
+       for(let j=0;j<n;j++){
+         const cell=z*n+j,local=i*n+j,area=g.area[j];
+         let total=0,back=0,absorbedA=0,absorbedB=0,I=0;
+         const ep=plusR[local],ei=plusI[local],op=minusR[local],oi=minusI[local];
+         for(let m=0;m<2*modes;m++){
+           const h=m*n+j,k=base+h;
+           const a=fr[k]+(i===0?(m<modes?fields[0].re[h]*entranceA:fields[1].re[h-modes*n]*entranceB):0);
+           const b=fi[k]+(i===0?(m<modes?fields[0].im[h]*entranceA:fields[1].im[h-modes*n]*entranceB):0);
+           const l=br[k],o=bi[k],evenR=a+l,evenI=b+o,oddR=a-l,oddI=b-o;
+           const symmetric=(evenR**2+evenI**2)/2,antisymmetric=(oddR**2+oddI**2)/2;
+           const incoming=a*a+b*b+l*l+o*o,backward=l*l+o*o;
+           const eR=ep*evenR-ei*evenI,eI=ep*evenI+ei*evenR;
+           const oR=op*oddR-oi*oddI,oI=op*oddI+oi*oddR;
+           x[h]=(eR+oR)/2;y[h]=(eI+oI)/2;u[h]=(eR-oR)/2;v[h]=(eI-oI)/2;
+           fr[k]=0;fi[k]=0;br[k]=0;bi[k]=0;
+           total+=incoming;back+=backward;
+           I+=evenGain[local]*symmetric+oddGain[local]*antisymmetric;
+           const absorbed=dt*(lostPlus[local]*symmetric+lostMinus[local]*antisymmetric);
+           if(m<modes)absorbedA+=absorbed;else absorbedB+=absorbed;
+         }
+         if(!total)continue;
+         incident+=total;taken+=total;
+         if(j>=.88*n)edge+=total;
+         I/=area;fluence[local]+=I*dt;
+         const du=absorbedA+absorbedB,eg=du*alpha[local],ee=du*twoLoss[local];
+         const free=du*drudeLoss[local],liq=du*liquidLoss[local];
+         const share=du?absorbedA/du:0,inv=1/g.volume[cell],nc=density[cell];
+         const induced=p.ionShare*free*Math.max(0,1-nc/5e28)/(1.5*b.m.gap*q);
+         const pairs=(eg+.5*ee)/b.photon+induced,seed=nc?Math.min(1,tags[cell]/nc):0;
+         birthA[cell]+=share*pairs*inv;dN[cell]+=pairs*inv;dU[cell]+=du*inv;F[cell]+=I*dt;
+         energyA[cell]+=du*share*inv;energyB[cell]+=du*(1-share)*inv;
+         fromA[cell]+=free*(1-share)*seed*inv;fromB[cell]+=free*share*(1-seed)*inv;
+         backWave[cell]=Math.max(backWave[cell],back/total);
+         ports[0].absorbed+=du*share;ports[1].absorbed+=du*(1-share);
+         target.one+=eg;target.two+=ee;target.passive+=du-eg-ee;target.generated+=pairs;
+         plasmaAbs+=free;liquidAbs+=liq;impactPairs+=induced;crossTPA+=2*share*(1-share)*ee;
+         if(total>Math.max(1e-8,peak*1e-6))wave.maxPhaseStep=Math.max(wave.maxPhaseStep,phase[local]);
+       }
+       live-=taken-pa*(i===0)-pb*(i===0);
+       if(incident>Math.max(1e-8,peak*1e-4))wave.edgeFraction=Math.max(wave.edgeFraction,edge/incident);
+       if(incident){
+         live+=move(x,y,fr,fi,i,1,target);
+         live+=move(u,v,br,bi,i,-1,target);
+       }
+     }
+     if(Math.abs(live)<1e-13)live=0;
+     index++;info.ticks++;
+     // After switch-off, resynchronize the running sum with the actual queues.
+     // This prevents round-off from keeping an empty optical domain active.
+     if(index>=timing.count&&(index%64===0)){
+       live=0;
+       for(let i=0;i<fr.length;i++)live+=fr[i]*fr[i]+fi[i]*fi[i]+br[i]*br[i]+bi[i]*bi[i];
+     }
+   }
+   oldBatch=(index-start)*dt;
+   for(let i=0;i<nz;i++)for(let j=0;j<n;j++){
+     const at=i*n+j;
+     const change=Math.abs(fluence[at]/oldBatch-modelError[at]);
+     info.iteration=Math.max(info.iteration,g.dz[first+i]*change*Math.max(k0*p.kerr*1e-4,b.beta));
+   }
+   returnA/=dtMaterial;returnB/=dtMaterial;
+   return target;
+ }
+
+ function finish(){
+   let stored=0;
+   for(let a=0;a<2;a++){
+     const port=ports[a];
+     let sum=0;
+     for(let i=0;i<fr.length;i++)if(i%span>=a*modes*n&&i%span<(a+1)*modes*n)
+       sum+=fr[i]**2+fi[i]**2+br[i]**2+bi[i]**2;
+     port.stored=sum*dt;stored+=port.stored;
+     port.error=Math.abs(port.entered-port.absorbed-port.transmitted-port.reflected-port.radial-port.stored)/Math.max(1e-40,port.entered);
+   }
+   for(const v of [energyA,energyB,fromA,fromB])for(let i=0;i<v.length;i++)v[i]*=1e-6;
+   const peak=v=>L.peakZone(g,v).z;
+   info.radial=ports[0].radial+ports[1].radial;
+   return {causal:{...info,stored,dt_fs:dt*1e15,left_um:pump.left*1e6,right_um:pump.right*1e6,nz,nr:n,
+      marked:pump.marked,minDz_nm:quantum*1e9,maxDz_nm:Math.max(...sizes)*quantum*1e9,A:fields[0].parts,B:fields[1].parts},
+    stored,radial:info.radial,reflected:ports[0].reflected+ports[1].reflected,A:ports[0],B:ports[1],energyA,energyB,fromA,fromB,backWave,
+    zA:peak(energyA),zB:peak(energyB),zBA:peak(fromA),writeOnSeed:L.sumVolume(g,fromA)*1e6,
+    seedOnWrite:L.sumVolume(g,fromB)*1e6,plasmaAbs,liquidAbs,crossTPA,impactPairs,
+    enz:b.n*b.n/de};
+ }
+ return {step,finish,tags,birthA,phase:{kerr:0,drude:0,wave},returned:()=>({returnA,returnB})};
+}
+function refine(p,pilot){
+ const {g,b,field}=pilot,k0=2*pi/(p.lambda*1e-9),w=k0*c;
+ const coupling=q*q/(e0*.18*9.1093837e-31*(w*w+9e28));
+ const padding=.60e-6,marks=[];
+ const {start,sizes}=g.pump;
+ for(let i=start;i<start+sizes.length;i++){
+   let largest=0;
+   for(let j=0;j<g.nr;j++){
+     const a=i*g.nr+j,n=field.nMax[a]*1e6;
+     const f=p.meltOptics==="liquid"?field.melt[a]:0;
+     largest=Math.max(largest,coupling*n+f*104);
+   }
+   if(k0*g.dz[i]*largest/b.n>p.adaptPhase){
+     const left=g.Z[i]-padding,right=g.Z[i+1]+padding,last=marks.at(-1);
+     if(last&&last[1]>=left)last[1]=Math.max(last[1],right);
+     else marks.push([left,right]);
+   }
+ }
+ return marks;
+}
+root.CausalPump={refine,layout,launch,diffraction,slab,make};
+if(typeof module!=="undefined")module.exports=root.CausalPump;
+})(globalThis);

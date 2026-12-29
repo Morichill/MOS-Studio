@@ -39,6 +39,14 @@ function timeline(p,b){
    // Resolve relaxation even in the dark interval of a widely separated pair.
    for(let d=Math.min(h/22,p.ep/6,.14)/scale;t+d<end;d*=1+(p.frontModel==="kinetic"?.085:.17)/scale)times.add(t+d);
  }
+ if(p.frontModel==="kinetic"&&p.emWave==="causal"){
+   for(const [center,width] of [[0,p.width],[p.delayB,p.widthB]]){
+     const dt=Math.min(.09,width/9)/p.gridT;
+     const count=Math.ceil(2.8*width/dt);
+     if(count>80000)throw Error("Сократите длительность для временного расчёта.");
+     for(let i=-count;i<=count;i++)times.add(center+2.8*width*i/count);
+   }
+ }
  const ts=[...times].sort((a,b)=>a-b).filter((t,i,u)=>!i||t-u[i-1]>1e-10);
  function normalized(t,h,energy){
    const f=ts.map((v,i)=>!i?0:gauss(((v+ts[i-1])*.5-t)/h));

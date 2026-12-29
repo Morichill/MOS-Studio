@@ -60,14 +60,21 @@ function warnings(r){
  }else if(Math.max(r.phase.kerr,r.phase.drude)>.5)warn("phase-path","Набег нелинейной фазы существенен. Для гауссова пучка в Si сравните с волновой моделью.",2);
  if(p.damage==="yield")warn("yield","Коэффициент Y требует независимых данных по активным центрам. Вероятность структурного изменения по микроскопии не задаёт Y.");
  if(b.alpha>0&&b.ev<b.m.gap)warn("tail","При подзонном однофотонном поглощении энергия пары ограничена энергией одного фотона для обоих каналов. Проверьте долю паразитного поглощения.",2);
- if(r.pair&&p.frontModel!=="off")warn("front","Оптический профиль заморожен на шаге. Плоские слои не учитывают поперечное рассеяние обратной волны. Пороговая оценка выделена в отдельный опыт.",2);
+ if(r.pair&&p.frontModel!=="off"&&!r.pair.causal)warn("front","Оптический профиль заморожен на шаге. Плоские слои не учитывают поперечное рассеяние обратной волны. Пороговая оценка выделена в отдельный опыт.",2);
+ if(r.pair?.causal){
+   const m=r.pair.causal;
+   warn("causal-window","Двунаправленная накачка рассчитана в локальном окне. Ввод задан угловым спектром, оптика за портами заменена согласованным Si.",2);
+   if(m.iteration>.003)warn("causal-iteration","Изменение нелинейной фазы или оптической толщины за шаг материала выше 0,003. Проверьте сгущение по времени.",3);
+   if(m.stored>1e-5*r.b.eff*r.b.energy&&m.stored>1e-20)warn("causal-tail","Оптическое поле осталось внутри окна к концу расчёта.",2);
+   if(m.radial>.005*r.b.eff*r.b.energy&&m.radial>1e-20)warn("causal-edge","Более 0,5 % входной энергии ушло в радиальный поглотитель. Проверьте размер окна.",3);
+ }
  if(r.pair?.iteration?.failed)warn("pump-iteration","Согласование встречного поля накачки не сошлось на части шагов. Числа формальны.",3);
  if(r.motion){
    if(p.epLaw==="density")warn("ep-range","Время обмена растёт от τₑₚ до 3τₑₚ в пределах 2…4·10²⁰ см⁻³. Вне интервала значение ограничено. Зависимость проверяется как гипотеза для объёмного Si.");
    warn("kinetics","Оценка a-Si зависит от кинетики фронта и времени охлаждения. Это отдельный структурный расчёт. В Nₜ и ВАХ доля a-Si автоматически не переносится.",2);
    if(r.signal.at(-1).liquidPeak>1e-6)warn("unfinished","В конце окна есть расплав. Увеличьте время наблюдения.",2);
    if(r.signal.at(-1).unresolved_um3>1e-12)warn("unresolved","Часть затвердевшего вещества осталась без классификации из-за нулевого градиента.",2);
-   if(!r.em)warn("probe-window","Зонд вне образца или вне окна наблюдения. Проверьте r, z, время и длительность наблюдения.",2);
+   if(!r.em&&!r.pair?.causal)warn("probe-window","Зонд вне образца или вне окна наблюдения. Проверьте r, z, время и длительность наблюдения.",2);
  }
  if(r.fusion&&r.fusion.limitTime!==null)warn("hot-limit","Достигнут предел жидкой фазы (3505 К). Испарение, кавитация и движение вещества не решены. Числа после этого момента — диагностика.",3);
  else if(r.fusion&&r.fusion.maxVolume>0)warn("fusion","Достигнуто плавление. Доля затвердевшего вещества не даёт долю аморфной фазы или число ловушек. Электрический отклик требует калибровки.",2);
@@ -99,8 +106,15 @@ function warnings(r){
  if(p.type==="mos"&&p.stack==="soi"&&r.dev.base.wdep>p.film*1e-9)warn("soi","Толщина плёнки ограничила обеднение. Изменение порога через задний затвор отдельно не рассчитывается.");
  return a;
 }
-function run(p){
- const r=D.evaluate(L.simulate(p));r.issues=warnings(r);
+function run(p,onProgress){
+ let optical;
+ if(p.pulse==="pair"&&p.frontModel==="kinetic"&&p.emWave==="causal"&&p.pumpAdapt){
+   const coarse=Math.max(1,Math.floor(p.gridZ/2));
+   const pilot=L.simulate({...p,gridZ:coarse},undefined,onProgress?u=>onProgress("предварительная сетка",u):undefined);
+   const marks=root.CausalPump.refine(p,pilot);
+   optical=!marks.length&&coarse===p.gridZ?pilot:L.simulate(p,marks,onProgress?u=>onProgress("уточнённая сетка",u):undefined);
+ }else optical=L.simulate(p,undefined,onProgress?u=>onProgress("поле",u):undefined);
+ const r=D.evaluate(optical);r.issues=warnings(r);
  r.status=r.issues.reduce((m,w)=>Math.max(m,w.severity),0);
  return r;
 }
@@ -161,6 +175,12 @@ function summary(r){
     hPeak_J_cm3:k.enthalpy?.peak??null,zH_um:k.enthalpy?.z??null,
     meltMax:k.melt?.peak??null,meltEnd:k.liquid?.peak??null,volume_um3:f?.maxVolume??null,
     tMelt_ps:f?.meltStart??null,tLimit_ps:f?.limitTime??null,liquidTime_ps:k.liquidTime?.peak??null});
+ }
+ if(r.pair?.causal){
+   const m=r.pair.causal;
+   Object.assign(s,{pumpAdaptive:p.pumpAdapt,pumpMarked:m.marked,pumpVector:p.vectorPump,pumpZCells:m.nz,
+     pumpRCells:m.nr,pumpStep_fs:m.dt_fs,pumpLeft_um:m.left_um,pumpRight_um:m.right_um,
+     pumpRadial_nJ:m.radial*1e9,pumpStored_nJ:m.stored*1e9,pumpLag:m.iteration,pumpLongitudinalA:m.A[1]});
  }
  if(r.pair?.iteration){
    const it=r.pair.iteration;

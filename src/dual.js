@@ -12,7 +12,7 @@ function pairAxis(r){
 }
 function dualPanel(r){
  const {p,b,pair:d,electrical:e}=r,s=X.summary(r),{A,B}=b.pair;
- const labels={pulses:"Импульсы",effect:"Глубина и ВАХ",balance:"Баланс",front:"Фронт и фазы",...(r.motion?{motion:"Аморфизация",probe:"Зонд E±"}:{}),split:"Подавление",evidence:"Wang 2025"};
+ const labels={pulses:"Импульсы",effect:"Глубина и ВАХ",balance:"Баланс",front:"Фронт и фазы",...(r.motion?{motion:"Аморфизация",...(r.pair.causal?{}:{probe:"Зонд E±"})}:{}),split:"Подавление",evidence:"Wang 2025"};
  if(!labels[pairMode])pairMode="pulses";
  const bar='<div class="labbar"><div class="seg">'+Object.entries(labels).map(([k,t])=>'<button class="'+(k===pairMode?"active":"")+'" data-dual="'+k+'">'+t+'</button>').join("")+'</div>'+btn("goPairSeries","Серия по задержке")+btn("goPairMap","Карта","primary")+'</div>';
  const make=body=>{
@@ -112,14 +112,21 @@ function dualPanel(r){
    const neck=p.frontModel==="off"?note("Включите модель в группе «Фронт и фазы» для объёмного Si с кинетикой Друде. При отключённом отражении обратный поток принят нулевым."):"";
    const flag=h?.limitTime!=null?'<div class="statusLine alert">С '+fmt(h.limitTime,4)+' пс превышен предел свойств жидкости. Все последующие значения формальны. Испарение не рассчитано.</div>':"";
    const it=r.pair.iteration;
-   const solver=it?card("Согласование встречного поля",rows([
+   const causal=r.pair.causal;
+   const solver=causal?card("Двунаправленная накачка",rows([
+     ["Левый порт",causal.left_um,"мкм"],["Правый порт",causal.right_um,"мкм"],
+     ["Ячеек по z",causal.nz],["Колец",causal.nr],["Мельчайший шаг z",causal.minDz_nm,"нм"],
+     ["Шаг поля",causal.dt_fs,"фс"],["Отмеченных для сгущения интервалов",causal.marked],
+     ["Доля продольной компоненты A на входе",100*causal.A[1],"%"],
+     ["Ушло радиально",causal.radial*1e9,"нДж"],["Остаток поля",causal.stored*1e9,"нДж"]
+   ])):it?card("Согласование встречного поля",rows([
      ["Ячеек по z",r.g.nz],["Колец вещества",r.g.nr],["Шагов времени",r.signal.length-1],
      ["Максимум итераций",it.maxIterations],["Шагов вне допуска",it.failed],
      ["Пиковая невязка поправки",it.residual],["Заданный допуск",p.pumpTol]
    ])+note("На каждом шаге поле и нелинейный показатель согласуются в плоских радиальных столбцах. Материальный профиль на шаге фиксирован. Временная форма встречной накачки и её поперечная дифракция требуют отдельного решения.")):"";
    make(neck+flag+solver+twin(chart("frontPower","Обратная мощность",btn("savePhase","Ход · CSV"),"Внутреннее отражение от неоднородной области. Внешняя поверхность учтена отдельно."),
      h?chart("frontMelt","Объём расплава",btn("frontMap","Карта фаз"),"Интеграл жидкой доли по объёму в каждый момент времени. На оси времени показано также остывание."):card("Переходы в Si",details))+
-     twin(card("Оптический баланс",rows([["Отражено A",d.A.reflected*1e12,"пДж"],["Отражено B",d.B.reflected*1e12,"пДж"],["Поглощено в жидкости",d.liquidAbs*1e9,"нДж"],["Прошло",r.transmitted*1e9,"нДж"],["Невязка",r.check.optical]])+note("В каждом радиальном столбце используется матрица рассеяния плоских слоёв. Обратная волна учтена в поглощении.") ,summaryLink),
+     twin(card("Оптический баланс",rows([["Отражено A",d.A.reflected*1e12,"пДж"],["Отражено B",d.B.reflected*1e12,"пДж"],["Поглощено в жидкости",d.liquidAbs*1e9,"нДж"],["Прошло",r.transmitted*1e9,"нДж"],["Невязка",r.check.optical]])+note(causal?"Поле проходит слои в обоих направлениях. Радиальный поглотитель входит в баланс отдельным потоком.":"В каждом радиальном столбце используется матрица рассеяния плоских слоёв. Обратная волна учтена в поглощении.") ,summaryLink),
        card(h?"Плавление и затвердевание":"Сценарии",(h?details:"")+'<div class="yactions">'+btn("cycleExample","Цикл Si")+btn("strongExample","Опыт Wang")+'</div>'))+
      (h?chart("frontH","Максимальная энтальпия на оси",btn("saveH","Профиль · CSV"),"Горизонтали показывают начало и завершение плавления. Указана максимальная энтальпия каждой ячейки за весь опыт."):""));
    plot("frontPower",cycle,"t_ps",[graph("RA_W","От A"),graph("RB_W","От B","orange")],{x:"t, пс",y:"Вт",height:214,max:b.pair.right});
@@ -158,7 +165,7 @@ function dualPanel(r){
    view.beam=axis;
    make(twin(chart("pairHeat","Перекрёстное поглощение",marker,"B ← A означает, что энергию отдаёт B носителям, отнесённым к A. Оценка по происхождению пар включена в полную дозу."),
      chart("pairCloud","Носители в объёме",badge(choices.pairLaw[p.pairLaw]),"Численность после переноса и рекомбинации. Во время перекрытия источник разделён в отношении локальных интенсивностей."))+
-    twin(card("Разделение энергии",tableRows([d.A,d.B].map((v,i)=>({arm:i?"B":"A",in:v.entered*1e12,loss:v.absorbed*1e12,back:v.reflected*1e12,out:v.transmitted*1e12,err:v.error})),{arm:"",in:"Вход, пДж",loss:"Погл., пДж",back:"Отр., пДж",out:"Выход, пДж",err:"Невязка"})+note("Вход в Si после пропускания и отражения. Смешанный вклад ТПП включён в поглощение обоих каналов. Двойного суммирования нет."),summaryLink),
+    twin(card("Разделение энергии",tableRows([d.A,d.B].map((v,i)=>({arm:i?"B":"A",in:v.entered*1e12,loss:v.absorbed*1e12,back:v.reflected*1e12,out:v.transmitted*1e12,radial:(v.radial||0)*1e12,stored:(v.stored||0)*1e12,err:v.error})),{arm:"",in:"Вход, пДж",loss:"Погл., пДж",back:"Отр., пДж",out:"Выход, пДж",...(d.causal?{radial:"Радиально, пДж",stored:"В области, пДж"}:{}),err:"Невязка"})+note("Вход в Si после пропускания и отражения. Смешанный вклад ТПП включён в поглощение обоих каналов. Двойного суммирования нет."),summaryLink),
     card("След первого пучка",rows([["B ← A",s.BA_pJ,"пДж"],["A ← B",s.AB_pJ,"пДж"],["Глубина пика B ← A",s.zCrossBA_um,"мкм"],["Пар от вторичной ионизации",s.secondary_pairs],["Шаг нелинейной фазы",r.phase.wave?.maxPhaseStep??null,"рад"]])+note("Длительности и задержка относятся к интенсивностям. Фазовая интерференция не учитывается."))));
    plot("pairHeat",axis,"z_um",[graph("BA_Jcm3","B ← A","orange"),graph("AB_Jcm3","A ← B","blue")],{x:"z, мкм",y:"U, Дж/см³",height:220});
    plot("pairCloud",r.signal,"t",[graph("pairsA","От A"),graph("pairsB","От B","orange")],{x:"t, пс",y:"Пар",max:b.pair.right+Math.max(p.width,p.widthB),height:220});

@@ -1,0 +1,1 @@
+3b9cdcbe092f9b9504f4aebfbb1cbcf14c2bbcbb8307988b7a6debed3bbc32c2  MOS-Studio-2.6.0.msi
