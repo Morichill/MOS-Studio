@@ -3,7 +3,7 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$pkg = Join-Path $root 'downloads\MOS-Studio-2.5.0.msi'
+$pkg = Join-Path $root 'downloads\MOS-Studio-2.6.0.msi'
 $sum = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt') -Raw).Split(' ')[0]
 if ((Get-FileHash $pkg).Hash -ne $sum) { throw 'MSI digest mismatch' }
 $dir = Join-Path $env:LOCALAPPDATA 'MOS Studio'
@@ -20,7 +20,7 @@ function Invoke-StudioMsi([string]$Action) {
 New-Item -ItemType Directory -Force -Path (Join-Path $root '.build') | Out-Null
 Invoke-StudioMsi 'i'
 try {
-    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.5.0') { throw 'Wrong version' }
+    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.6.0') { throw 'Wrong version' }
     $shell = New-Object -ComObject WScript.Shell
     $links = @{'MOS Studio'='MOS-Studio-2.html';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf'}
     foreach ($entry in $links.GetEnumerator()) {
@@ -29,7 +29,7 @@ try {
     }
     $payload = @(Get-ChildItem -LiteralPath $dir -File -Recurse)
     if ($payload.Count -lt 30) { throw 'Incomplete installation' }
-    $required = @('examples\mosPair.json','examples\wangPair.json','data\rev23.json','examples\fastFreeze.json','examples\wangMotion.json','examples\wangFront.json','examples\meltCycle.json','data\rev24.json','data\rev25.json')
+    $required = @('data\wang-grid.csv','data\wang-fine-grid.csv','data\wang-weak-grid.csv','examples\wangConverge.json','examples\mosPair.json','examples\wangPair.json','data\rev23.json','examples\fastFreeze.json','examples\wangMotion.json','examples\wangFront.json','examples\meltCycle.json','data\rev24.json','data\rev25.json')
     foreach ($manifest in @('data\rev23.json','data\rev24.json','data\rev25.json')) {
         $series = Get-Content -Raw -Encoding UTF8 (Join-Path $root $manifest) | ConvertFrom-Json
         foreach ($name in $series.PSObject.Properties.Name) { $required += "data\$name.csv" }

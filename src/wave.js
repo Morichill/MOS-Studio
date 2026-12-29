@@ -28,6 +28,7 @@ function lens(p,b,g){
  let incident=0;
  function start(power){
    incident=0;
+   if(p.emWave==="iterated"&&p.frontModel==="kinetic"){stats.edgeFraction=0;stats.maxPhaseStep=0;stats.peakTransmission=0;}
    for(let j=0;j<n;j++){re[j]=Math.sqrt(power[j]);im[j]=0;incident+=power[j]}
  }
  function half(layer,power){

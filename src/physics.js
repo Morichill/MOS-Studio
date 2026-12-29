@@ -18,6 +18,7 @@ const devices={
  igbt:{label:"IGBT · Si",mat:"si"}
 };
 const defaults={
+ gridZ:1,gridR:1,gridT:1,waveWindow:1,pumpTol:.003,
  epLaw:"fixed",emWave:"two",hotD:100,hotV:.5,vCrit:15,phasePower:4,speLength:25,probeTime:.15,probeSpan:6,
  frontModel:"off",meltOptics:"liquid",thSeed:345,thBare:625,siteMix:0,
  energyB:.24,widthB:10,delayB:20,focusB:.12,waistB:.72,pairLaw:"abc",gammaPair:1.7e-9,ionShare:0,
@@ -46,6 +47,7 @@ const presetChanges={
  wangPair:{type:"mos",mosModel:"poisson",stack:"bulk",propagation:"wave",pulse:"pair",pairLaw:"wang",lambda:1550,depth:550,
    focus:300,focusB:295,energy:140,energyB:400,width:.2,widthB:10,delayB:20,waist:.58045,waistB:.58045,probeZ:295,
    vg:.7,vd:.05,vgMax:1.3,vdMax:1.2,L:1,W:3,tox:5,dit0:2e10,damage:"off",pulses:1,rep:.001,tail:1500,delay:20,quality:1},
+ wangConverge:{type:"mos",frontModel:"kinetic",emWave:"iterated",focusB:300,probeZ:300,energyB:700,delayB:-2,tail:15000},
  wangMotion:{type:"mos",frontModel:"kinetic",focusB:300,probeZ:300,energyB:700,delayB:-2,tail:15000},
  fastFreeze:{type:"mos",energy:0,energyB:40,widthB:40,frontModel:"kinetic",depth:20,focus:10,focusB:10,probeZ:9,propagation:"rays",tail:4500,delayB:0,probeTime:25},
  meltCycle:{type:"mos",energy:0,energyB:36,widthB:40,frontModel:"coupled",depth:20,focus:10,focusB:10,probeZ:10,propagation:"rays",tail:2500,delayB:-2},
@@ -71,9 +73,10 @@ const presetChanges={
 function preset(name="mos"){
  const v=presetChanges[name];if(!v)throw Error("Нет такого примера");
  const type=v.type||"mos",mat=materials[devices[type].mat];
- return {...defaults,profile:[],K:mat.k,Cvol:mat.C/1e6,ep:mat.tep,D:mat.D,B:mat.B,auger:mat.Ca,...presetChanges[type],...(["wangFront","meltCycle","wangMotion","fastFreeze"].includes(name)?presetChanges.wangPair:{}),...v};
+ return {...defaults,profile:[],K:mat.k,Cvol:mat.C/1e6,ep:mat.tep,D:mat.D,B:mat.B,auger:mat.Ca,...presetChanges[type],...(["wangFront","meltCycle","wangMotion","fastFreeze","wangConverge"].includes(name)?presetChanges.wangPair:{}),...v};
 }
 const limits={
+ gridZ:[1,16],gridR:[1,4],gridT:[1,4],waveWindow:[1,2],pumpTol:[.0001,.02],
  hotD:[0,30000],hotV:[.01,5],vCrit:[1,200],phasePower:[1,12],speLength:[1,5000],probeTime:[-1e5,1e5],probeSpan:[.2,12],
  thSeed:[.001,1e7],thBare:[.001,1e7],siteMix:[0,1],
  energyB:[0,1e7],widthB:[.19,10000],delayB:[-1e5,1e5],focusB:[-500,1000],waistB:[.04,1000],gammaPair:[0,1e-5],ionShare:[0,1],
@@ -92,11 +95,11 @@ const limits={
  pulses:[1,1e9],Us:[1e-8,1e7],exponent:[.5,8],ceiling:[0,1e22],activation:[.01,6],freq:[1e6,1e16],retention:[0,1],
  manualZ:[0,1000],manualSigma:[.0005,250],manualN:[0,1e22],scatter:[1e10,1e23],charge:[-1,1],sigma:[0,1e-10],thvel:[1e4,1e9],tmob:[0,4],contact:[0,1e4],rc:[0,1e8],bulkMu:[1,2000],bulkMup:[1,1000],offExtract:[0,1e6],quality:[1,3],tail:[.1,1e8],delay:[-100000,1e8]
 };
-const enums={epLaw:["fixed","density"],emWave:["two","linear","forward"],frontModel:["off","reflect","heat","coupled","kinetic"],meltOptics:["solid","liquid"],pairLaw:["wang","abc"],propagation:["rays","wave"],mosModel:["compact","poisson"],bodyMode:["tied","floating"],recombBase:["srh","abc"],solver:["classic","fv"],type:Object.keys(devices),shape:["gauss","ring","super","flat","inverse"],pulse:["gauss","sech","rect","double","satellite","pair"],
+const enums={epLaw:["fixed","density"],emWave:["two","linear","forward","iterated"],frontModel:["off","reflect","heat","coupled","kinetic"],meltOptics:["solid","liquid"],pairLaw:["wang","abc"],propagation:["rays","wave"],mosModel:["compact","poisson"],bodyMode:["tied","floating"],recombBase:["srh","abc"],solver:["classic","fv"],type:Object.keys(devices),shape:["gauss","ring","super","flat","inverse"],pulse:["gauss","sech","rect","double","satellite","pair"],
  input:["energy","peak","average","fluence"],stack:["soi","bulk"],focusMode:["waist","na"],damage:["off","yield","dose","thermal","manual","measured","addedRate"],source:["front","back"]};
 function validate(p){
  for(const [k,[a,b]] of Object.entries(limits)){
-  if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||(["pulses","quality","order"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" ∈ ["+a+" … "+b+"]");
+  if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||(["pulses","quality","order","gridZ","gridR","gridT"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" ∈ ["+a+" … "+b+"]");
  }
  for(const [k,keys] of Object.entries(enums))if(!keys.includes(p[k]))throw Error("Неизвестный параметр "+k);
  if(p.pulse==="pair"){
@@ -174,7 +177,7 @@ function temporal(p,x){
 }
 function beam(p){
  if(p.pulse==="pair")return root.PulsePair.beam(p);
- const o=optical(p),uMax=({gauss:p.propagation==="wave"?4.5:2.8,ring:3,flat:1,inverse:1,super:1.7})[p.shape];
+ const o=optical(p),window=p.frontModel==="kinetic"&&p.propagation==="wave"?p.waveWindow:1,uMax=window*({gauss:p.propagation==="wave"?4.5:2.8,ring:3,flat:1,inverse:1,super:1.7})[p.shape];
  const extent=({rect:.5,gauss:2.5,sech:5,satellite:Math.max(2.5,(Math.abs(p.satDelay)+2.5*p.satWidth)/p.width),double:2.5+p.separation/2})[p.pulse];
  const dr=uMax/1000;let area=0,duration=0,tmax=0;
  for(let j=0;j<1000;j++){
@@ -256,8 +259,21 @@ function mesh(p,b){
    const count=Math.ceil((hi-lo)*32*factor);
    for(let j=1;j<count;j++)cuts.push(swap(z+b2.zr*Math.tan(lo+(hi-lo)*j/count)));
  }
- const Z=gridFromMetric(depth,Math.round((b2?140:104)*factor),features,cuts.map(swap));
- const nz=Z.length-1, nr=Math.round((p.propagation==="wave"?62:44)*factor), rays=Math.round((p.propagation==="wave"?70:44)*factor);
+ let Z=gridFromMetric(depth,Math.round((b2?140:104)*factor),features,cuts.map(swap));
+ const kinetic=b2&&p.frontModel==="kinetic";
+ if(kinetic&&p.gridZ>1){
+   const nested=[Z[0]];
+   for(let i=1;i<Z.length;i++){
+     const a=Z[i-1],d=Z[i]-a,z=a+d/2;
+     const nearFocus=Math.abs(z-f)<12*b.zr||Math.abs(z-p.focusB*1e-6)<12*b2.zr;
+     const parts=nearFocus?p.gridZ:1;
+     for(let j=1;j<parts;j++)nested.push(a+d*j/parts);
+     nested.push(Z[i]);
+   }
+   Z=Float64Array.from(nested);
+ }
+ const radialFactor=kinetic?p.gridR:1;
+ const nz=Z.length-1, nr=Math.round((p.propagation==="wave"?62:44)*factor)*radialFactor, rays=Math.round((p.propagation==="wave"?70:44)*factor)*radialFactor;
  const maxW=Math.max(b.radius(0),b.radius(depth),b2?.radius(0)||0,b2?.radius(depth)||0);
  const rmax=Math.max(b.uMax*maxW*1.001,4*Math.max(b.waist,b2?.waist||0),Math.sqrt(4*p.K/(p.Cvol*1e6)*(p.tail+2*b.extent*p.width)*1e-12)*2);
  const R=vec(nr+1),area=vec(nr),radius=vec(nr),fraction=vec(nr);
@@ -631,7 +647,7 @@ function simulate(p){
  if(fusion)Object.assign(field,fusion.fields);
  if(motion){
    Object.assign(field,motion.fields);
-   if(p.emWave==="two")field.backWave=pair.backWave;
+   if(["two","iterated"].includes(p.emWave))field.backWave=pair.backWave;
    check.structure=motion.phaseError;
    if(em)check.em=em.residual;
  }

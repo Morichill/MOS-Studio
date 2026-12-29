@@ -14,7 +14,7 @@ function one(extra={},name="wangMotion"){
    nMax_cm3:s.nMax_cm3,Tmax_formal_K:s.Tmax_K,H_J_cm3:s.hPeak_J_cm3,
    liquidPeak_um3:s.volume_um3,meltEnd:s.meltEnd,start_ps:s.tMelt_ps,limit_ps:s.tLimit_ps,
    edge:w?.edgeFraction??null,maxStep:w?.maxPhaseStep??null,
-   ...Object.fromEntries(Object.entries(s).slice(Object.keys(s).indexOf("emWave"))),
+   ...Object.fromEntries(Object.entries(s).slice(Object.keys(s).indexOf("emWave")).filter(([k])=>!["gridZ","gridR","gridT","waveWindow"].includes(k))),
    worst:Math.max(...Object.values(r.check)),status:s.status,flags:s.flags};
  if(!(item.worst<1e-6))throw Error("Balance "+key);
  if(name==="fastFreeze"&&!Object.keys(extra).length){

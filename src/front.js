@@ -108,26 +108,39 @@ function scatter(p,b,g){
  const n=vec(g.k),k=vec(g.k),att=vec(g.k),R=vec(g.k),share=vec(g.k);
  const active=p.frontModel==="kinetic";
  const reflecting=["reflect","coupled"].includes(p.frontModel)||(active&&p.emWave!=="forward");
- const moments=active&&p.emWave==="two"?{kerr:vec(g.k),tpa:vec(g.k),ratio:vec(g.k)}:null;
+ const iterated=active&&p.emWave==="iterated";
+ const channels=iterated?{spa:vec(g.k),tpa:vec(g.k),free:vec(g.k),liquid:vec(g.k)}:null;
+ const moments=active&&["two","iterated"].includes(p.emWave)?{kerr:vec(g.k),tpa:vec(g.k),ratio:vec(g.k)}:null;
  const liquidOptics=p.meltOptics==="liquid";
  const enz=b.n*b.n/drude;
- function update(density,liquid){
+ function update(density,liquid,electric,quadratic){
    R.fill(0);
    if(moments){moments.kerr.fill(1);moments.tpa.fill(1);moments.ratio.fill(0)}
    for(let j=0;j<g.nr;j++){
      let first=g.nz,last=-1;
      for(let i=0;i<g.nz;i++){
        const a=i*g.nr+j,f=liquid&&liquidOptics?liquid[a]:0;
-       const s=drude*density[a],re=(b.n*b.n-s)*(1-f)+f*(7.1**2-7.2**2);
-       const free=s*ratio*(1-f),im=free+f*2*7.1*7.2;
+       const s=drude*density[a];
+       let re=(b.n*b.n-s)*(1-f)+f*(7.1**2-7.2**2);
+       const free=s*ratio*(1-f),melt=f*2*7.1*7.2;
+       let im=free+melt;
+       if(iterated){
+         const local=electric[a],dn=p.kerr*1e-4*local;
+         const spa=b.n*b.alpha/k0;
+         const tpa=b.n*b.beta*quadratic[a]*(1-f)/k0;
+         im+=spa+tpa+b.n*p.parasitic*100/k0;
+         re+=2*b.n*dn;
+         channels.spa[a]=im>0?spa/im:0;channels.tpa[a]=im>0?tpa/im:0;
+         channels.free[a]=im>0?free/im:0;channels.liquid[a]=im>0?melt/im:0;
+       }
        n[a]=Math.sqrt(.5*(Math.hypot(re,im)+re));
        k[a]=im/(2*n[a]);att[a]=2*k0*k[a];share[a]=im>0?free/im:0;
-       if(reflecting&&(s>1e-4*b.n*b.n||f>1e-5)){first=Math.min(i,first);last=i}
+       if(reflecting&&(s>1e-4*b.n*b.n||f>1e-5||(iterated&&Math.abs(re-b.n*b.n)+im>1e-5*b.n*b.n))){first=Math.min(i,first);last=i}
      }
      if(first<=last)R[first*g.nr+j]=column(first,last,g.nr,j,g.dz,b.n,k0,n,k,att,moments);
    }
  }
- return {n,k,att,R,share,update,enz,moments};
+ return {n,k,att,R,share,update,enz,moments,channels};
 }
 // Independent limiting model of two spatially distinct sites. The time
 // dependence comes only from the normalized integral of two Gaussian pulses.

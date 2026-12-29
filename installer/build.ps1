@@ -18,7 +18,7 @@ if (!$WixDir) {
     Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
 }
 $WixDir = (Resolve-Path -LiteralPath $WixDir).Path
-$version = '2.5.0'
+$version = '2.6.0'
 $msi = Join-Path $out "MOS-Studio-$version.msi"
 # Per-user component identity follows the installed relative path.
 function Get-ComponentId([string]$Relative) {
@@ -36,7 +36,7 @@ $groups = [ordered]@{
         'data\pair-focus.csv','data\pair-mesh.csv','data\pair-variants.csv',
         'data\rev24.json','data\front-axis.csv','data\front-time.csv','data\front-cycle.csv','data\front-cooling.csv',
         'data\front-delay.csv','data\front-variants.csv','data\split-delay.csv','data\split-variants.csv','data\split-bounds.csv',
-        'data\rev25.json','data\kin-axis.csv','data\kin-base.csv','data\kin-compare.csv','data\kin-cycle.csv','data\kin-density.csv','data\kin-probe.csv','data\kin-time.csv','data\kin-transport.csv','data\kin-variants.csv')
+        'data\rev25.json','data\kin-axis.csv','data\kin-base.csv','data\kin-compare.csv','data\kin-cycle.csv','data\kin-density.csv','data\kin-probe.csv','data\kin-time.csv','data\kin-transport.csv','data\kin-variants.csv','data\wang-grid.csv','data\wang-fine-grid.csv','data\wang-weak-grid.csv')
     'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf')
     'ExamplesDir' = @(Get-ChildItem (Join-Path $root 'examples') -File | Where-Object Extension -In '.json','.csv' | Sort-Object Name | ForEach-Object {'examples\'+$_.Name})
     'LegacyDir' = @('legacy\MOS-Studio.html')
@@ -63,7 +63,7 @@ foreach ($group in $groups.GetEnumerator()) {
 }
 $xml = @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-<Product Id="4B93F6CF-0972-4F00-B5B2-E42B6E0288A1" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
+<Product Id="6ABB2992-FCA7-471E-A247-50096A10576C" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
  <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="MOS Studio $version - offline silicon simulator"/>
  <MajorUpgrade DowngradeErrorMessage="A newer MOS Studio is already installed."/>
  <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>

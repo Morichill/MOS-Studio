@@ -1,0 +1,2 @@
+series,delayB_ps,zSplit,rSplit,tSplit,window,nz,nr,steps,volumeFormal_um3,volumeResidual_um3,liquidPeak_um3,zAmorphous_um,absorbed_nJ,reflected_pJ,nMax_cm3,tLimit_ps,maxPhase,edge,pumpResidual,pumpFailed,status,flags
+"fine",-2,16,2,2,1.5,1530,76,647,0.09460909782768864,,0.09092116035768896,303.2558389532936,446.167405521587,0.0026819233286213993,1.8711085822031901e+21,0.7111888748129007,1.168879613345839,0.03844872592735925,0.0029747538859654925,0,3,"degenerate|coincident|wave-grid|front|kinetics|hot-limit|critical|plasma|early"

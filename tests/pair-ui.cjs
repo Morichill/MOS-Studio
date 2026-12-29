@@ -45,7 +45,9 @@ fs.mkdirSync(tmp,{recursive:true});
  assert.ok(await page.evaluate(()=>scan.rows.length===3&&scan.rows.every(a=>Math.abs(a.zA_um-a.zB_um-a.value)<1e-8)));
  await page.selectOption("#sy","delta_pct");await shot("series23");
  const d=page.waitForEvent("download");await click("#save");const file=await d;
- await select("mosInterface");await page.locator("#openFile").setInputFiles(await file.path());await wait();
+ await select("mosInterface");await page.locator("#openFile").setInputFiles(await file.path());
+ await page.waitForFunction(()=>draft.pulse==="pair"&&draft.focusB===14&&draft.delayB===-20);
+ await wait();
  assert.ok(await page.evaluate(()=>current.p.focusB===14&&current.p.delayB===-20&&current.p.widthB===10));
  await tab("beam");for(const width of [1150,390]){
    await page.setViewportSize({width,height:900});

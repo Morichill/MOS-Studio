@@ -31,7 +31,7 @@ function beam(p){
 }
 function timeline(p,b){
  const {left,right}=b.pair,end=right+p.tail;
- const scale=[.62,1,1.65][p.quality-1],num=Math.ceil(48*scale);
+ const scale=[.62,1,1.65][p.quality-1]*(p.frontModel==="kinetic"?p.gridT:1),num=Math.ceil(48*scale);
  const times=new Set([left,right,end,0,p.delayB]);
  if(p.delay>left&&p.delay<end)times.add(p.delay);
  for(const [t,h] of [[0,p.width],[p.delayB,p.widthB]]){
@@ -101,6 +101,10 @@ function make(p,b,g,time){
  });
  const A=path(p,b),B=path(pb,bb);
  const state={backWave:p.frontModel==="kinetic"?vec(g.k):null,liquidAbs:0,energyA,energyB,fromA,fromB,impactPairs:0,crossTPA:0,plasmaAbs:0,writeOnSeed:0,seedOnWrite:0};
+ const iter=front?.channels?{
+   incoming:vec(g.k),electric:vec(g.k),quadratic:vec(g.k),
+   maxResidual:0,maxIterations:0,failedSteps:0,steps:0
+ }:null;
  const phase={kerr:0,drude:0,wave:A.wave?{edgeFraction:0,maxPhaseStep:0,peakTransmission:0}:null};
  function start(u,power,dt){
    u.injected+=power*dt;
@@ -120,13 +124,65 @@ function make(p,b,g,time){
    }
    u.wave?.half(i,u.power);
  }
+ // At a fixed material snapshot, alternate the backward scattering solve
+ // with a forward diffraction pass. Only the final pass deposits energy.
+ function converge(density,liquid,aIn,bIn){
+   let residual=Infinity,j=0;
+   const peak=Math.max(aIn/(pi*b.waist**2),bIn/(pi*bb.waist**2));
+   const epsilon=peak*2e-6;
+   iter.electric.fill(0);iter.quadratic.fill(0);
+   while(j<18){
+     j++;
+     front.update(density,liquid,iter.electric,iter.quadratic);
+     iter.incoming.fill(0);
+     start(A,aIn,0);start(B,bIn,0);
+     for(let i=0;i<g.nz;i++){
+       const m=slabs[i],dz=g.dz[i];
+       before(A,i,m.h1);before(B,i,m.h2);
+       for(let h=0;h<m.area.length;h++){
+         const ia=m.a[h],ib=m.b[h],idx=m.cell[h],area=m.area[h];
+         const a=A.I[ia],b=B.I[ib],input=a+b;
+         if(input<=0)continue;
+         const tau=front.att[idx]*dz,proportion=(1-front.R[idx])*Math.exp(-tau);
+         const avg=tau<1e-9?1:-Math.expm1(-tau)/tau;
+         iter.incoming[idx]+=input*(1-front.R[idx])*avg*(area/g.area[idx%g.nr]);
+         const angle=k0*dz*(front.n[idx]-Aindex);
+         const pa=a*area*proportion,pb=b*area*proportion;
+         A.exit[ia]+=pa;B.exit[ib]+=pb;
+         A.phase[ia]+=pa*angle;B.phase[ib]+=pb*angle;
+       }
+       after(A,i);after(B,i);
+     }
+     residual=0;
+     let magnitude=0;
+     for(let i=0;i<g.k;i++){
+       const target=iter.incoming[i]*front.moments.kerr[i];
+       const quad=iter.incoming[i]*front.moments.tpa[i]/front.moments.kerr[i];
+       if(iter.incoming[i]>epsilon||iter.electric[i]>epsilon){
+         const dz=g.dz[Math.floor(i/g.nr)];
+         magnitude=Math.max(magnitude,k0*Math.abs(p.kerr)*1e-4*dz*target,dz*b.beta*quad);
+         residual=Math.max(residual,k0*Math.abs(p.kerr)*1e-4*dz*Math.abs(target-iter.electric[i]),
+           dz*b.beta*Math.abs(quad-iter.quadratic[i]));
+       }
+       iter.electric[i]+=(j===1?1:.65)*(target-iter.electric[i]);
+       iter.quadratic[i]+=(j===1?1:.65)*(quad-iter.quadratic[i]);
+     }
+     if(residual<=p.pumpTol&&(j>1||magnitude<.00001))break;
+   }
+   iter.steps++;iter.maxResidual=Math.max(iter.maxResidual,residual);
+   iter.maxIterations=Math.max(iter.maxIterations,j);
+   if(residual>p.pumpTol)iter.failedSteps++;
+   front.update(density,liquid,iter.electric,iter.quadratic);
+ }
+ const Aindex=b.n;
  function step(s,dt,density,dN,dU,F,liquid){
    A.returned=B.returned=0;
    birthA.fill(0);
    let one=0,two=0,passive=0,generated=0,transmitted=0,kerr=0,index=0;
    const aIn=time.A[s]*b.eff,bIn=time.B[s]*b.eff;
    if(aIn+bIn>0){
-     if(front)front.update(density,liquid);
+     if(iter)converge(density,liquid,aIn,bIn);
+     else if(front)front.update(density,liquid);
      start(A,aIn,dt);start(B,bIn,dt);
      for(let i=0;i<g.nz;i++){
        const m=slabs[i],dz=g.dz[i];
@@ -142,20 +198,22 @@ function make(p,b,g,time){
          const optical=!front&&wang&&nc>0?plasma(nc):null;
          const dn=front?front.n[idx]-b.n:optical?optical.index:-linearDrude*nc;
          const fc=front?front.att[idx]:optical?optical.alpha:p.fca*1e-4*nc;
-         const alpha=si*(b.alpha+p.parasitic*100+fc);
+         const alpha=iter?fc:si*(b.alpha+p.parasitic*100+fc);
          const moments=front?.moments;
          if(moments&&raw>1e-10)state.backWave[idx]=Math.max(state.backWave[idx],moments.ratio[idx]);
-         const [exit,lin,tpa]=L.attenuation(I,alpha,si*b.beta*(moments?.tpa[idx]??1)*(liquid&&p.meltOptics==="liquid"?1-liquid[idx]:1),dz);
-         const angle=si*k0*dz*(p.kerr*1e-4*(moments?.kerr[idx]??1)*(I+exit)*.5+dn);
+         const [exit,lin,tpa]=L.attenuation(I,alpha,(iter?0:si*b.beta)*(moments?.tpa[idx]??1)*(liquid&&p.meltOptics==="liquid"?1-liquid[idx]:1),dz);
+         const angle=si*k0*dz*((iter?0:p.kerr)*1e-4*(moments?.kerr[idx]??1)*(I+exit)*.5+dn);
          if(!j&&si){kerr+=k0*dz*p.kerr*1e-4*(moments?.kerr[idx]??1)*I;index+=k0*dz*Math.abs(dn)}
          const oa=ra*exit*area,ob=rb*exit*area;
          A.exit[ia]+=oa;B.exit[ib]+=ob;
          A.phase[ia]+=oa*angle;B.phase[ib]+=ob*angle;
          if(phase.wave&&I>0)phase.wave.maxPhaseStep=Math.max(phase.wave.maxPhaseStep,Math.abs(angle));
-         const dE=area*dt,du=(lin+tpa)*dE,eg=alpha?lin*dE*b.alpha/alpha:0,ee=tpa*dE;
+         const dE=area*dt,du=(lin+tpa)*dE;
+         const eg=iter?du*front.channels.spa[idx]:alpha?lin*dE*b.alpha/alpha:0;
+         const ee=iter?du*front.channels.tpa[idx]:tpa*dE;
          const plasmaLoss=alpha?lin*dE*fc/alpha:0;
-         const fca=front?plasmaLoss*front.share[idx]:plasmaLoss;
-         state.liquidAbs+=plasmaLoss-fca;
+         const fca=iter?du*front.channels.free[idx]:front?plasmaLoss*front.share[idx]:plasmaLoss;
+         state.liquidAbs+=iter?du*front.channels.liquid[idx]:plasmaLoss-fca;
          const induced=wang?p.ionShare*fca*Math.max(0,1-nc/5e28)/(1.5*b.m.gap*q):0;
          const pairs=(eg+.5*ee)/b.photon+induced;
          const inv=1/g.volume[idx],fa=nc>0?clip(tags[idx]/nc,0,1):0;
@@ -165,7 +223,7 @@ function make(p,b,g,time){
          fromA[idx]+=ba*inv;fromB[idx]+=ab*inv;
          A.loss+=du*ra;B.loss+=du*rb;
          energyA[idx]+=du*ra*inv;energyB[idx]+=du*rb*inv;
-         one+=eg;two+=ee;passive+=lin*dE-eg;generated+=pairs;
+         one+=eg;two+=ee;passive+=iter?du-eg-ee:lin*dE-eg;generated+=pairs;
          dN[idx]+=pairs*inv;birthA[idx]+=ra*pairs*inv;dU[idx]+=du*inv;
          F[idx]+=I*dE*dz*inv;
        }
@@ -183,7 +241,7 @@ function make(p,b,g,time){
  function finish(){
    for(const v of [energyA,energyB,fromA,fromB])for(let i=0;i<v.length;i++)v[i]*=1e-6;
    const stats=u=>({entered:u.injected,absorbed:u.loss,transmitted:u.out,reflected:u.back,error:Math.abs(u.injected-u.loss-u.out-u.back)/Math.max(1e-40,u.injected)});
-   return {...state,reflected:A.back+B.back,enz:front?.enz,A:stats(A),B:stats(B),zA:L.peakZone(g,energyA).z,zB:L.peakZone(g,energyB).z,zBA:L.peakZone(g,fromA).z};
+   return {...state,iteration:iter?{residual:iter.maxResidual,maxIterations:iter.maxIterations,failed:iter.failedSteps,steps:iter.steps}:null,reflected:A.back+B.back,enz:front?.enz,A:stats(A),B:stats(B),zA:L.peakZone(g,energyA).z,zB:L.peakZone(g,energyB).z,zBA:L.peakZone(g,fromA).z};
  }
  return {step,phase,tags,birthA,finish,returned:()=>({returnA:A.returned,returnB:B.returned})};
 }

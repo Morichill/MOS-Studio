@@ -85,3 +85,44 @@ test("Slower transfer uses bounded density interpolation and conservative face t
  assert.ok(r.issues.some(x=>x.code==="ep-range"));
  assert.equal(X.summary(r).epLaw,"density");
 });
+
+test("Nested axial refinement preserves all original faces while refining the focus",()=>{
+ const p={...model(),emWave:"iterated"};
+ const basic=L.mesh(p,L.beam(p));
+ const q={...p,gridZ:3,gridR:2};
+ const fine=L.mesh(q,L.beam(q));
+ const faces=new Set(fine.Z);
+ assert.ok(basic.Z.every(x=>faces.has(x)));
+ assert.ok(fine.nz>basic.nz&&fine.nr===2*basic.nr);
+ close(L.sumVolume(basic,L.vec(basic.k).fill(1)),L.sumVolume(fine,L.vec(fine.k).fill(1)));
+});
+test("Iterated pump conserves energy and recovers transparent silicon",()=>{
+ const p={...model(),emWave:"iterated",alpha:0,beta:0,kerr:0,parasitic:0};
+ const r=X.run(p);
+ assert.equal(r.absorbed,0);
+ assert.equal(r.pair.reflected,0);
+ assert.equal(r.pair.iteration.failed,0);
+ close(r.transmitted,r.b.eff*r.b.energy);
+});
+test("Nonlinear pump tolerance has an observable residual and can be tightened",()=>{
+ const p={...model(),emWave:"iterated",energyB:20};
+ const coarse=X.run(p);
+ const fine=X.run({...p,pumpTol:.0003});
+ assert.ok(coarse.pair.iteration.residual<=p.pumpTol);
+ assert.ok(fine.pair.iteration.residual<=.0003);
+ assert.ok(fine.pair.iteration.maxIterations>=coarse.pair.iteration.maxIterations);
+ assert.ok(Math.max(...Object.values(fine.check))<1e-8);
+ assert.ok(fine.two>0);
+});
+
+test("The iterated pump recovers the small-signal two-photon limit",()=>{
+ const p={...model(),energyB:.02,alpha:0};
+ const b=L.beam(globalThis.PulsePair.second(p));
+ const length=b.zr*(Math.atan((p.depth-p.focusB)*1e-6/b.zr)+Math.atan(p.focusB*1e-6/b.zr));
+ const exact=b.beta*(b.energy*b.eff)**2*Math.sqrt(2*Math.log(2)/Math.PI)*length/(Math.PI*b.waist**2*p.widthB*1e-12);
+ const small=X.run({...p,emWave:"iterated"});
+ const refined=X.run({...p,emWave:"iterated",gridZ:2,gridR:2,gridT:2});
+ assert.ok(Math.abs(small.two/exact-1)<.02);
+ assert.ok(Math.abs(refined.two/exact-1)<.005);
+ assert.ok(Math.abs(refined.two-exact)<Math.abs(small.two-exact));
+});

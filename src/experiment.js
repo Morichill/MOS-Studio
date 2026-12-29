@@ -61,6 +61,7 @@ function warnings(r){
  if(p.damage==="yield")warn("yield","Коэффициент Y требует независимых данных по активным центрам. Вероятность структурного изменения по микроскопии не задаёт Y.");
  if(b.alpha>0&&b.ev<b.m.gap)warn("tail","При подзонном однофотонном поглощении энергия пары ограничена энергией одного фотона для обоих каналов. Проверьте долю паразитного поглощения.",2);
  if(r.pair&&p.frontModel!=="off")warn("front","Оптический профиль заморожен на шаге. Плоские слои не учитывают поперечное рассеяние обратной волны. Пороговая оценка выделена в отдельный опыт.",2);
+ if(r.pair?.iteration?.failed)warn("pump-iteration","Согласование встречного поля накачки не сошлось на части шагов. Числа формальны.",3);
  if(r.motion){
    if(p.epLaw==="density")warn("ep-range","Время обмена растёт от τₑₚ до 3τₑₚ в пределах 2…4·10²⁰ см⁻³. Вне интервала значение ограничено. Зависимость проверяется как гипотеза для объёмного Si.");
    warn("kinetics","Оценка a-Si зависит от кинетики фронта и времени охлаждения. Это отдельный структурный расчёт. В Nₜ и ВАХ доля a-Si автоматически не переносится.",2);
@@ -161,9 +162,13 @@ function summary(r){
     meltMax:k.melt?.peak??null,meltEnd:k.liquid?.peak??null,volume_um3:f?.maxVolume??null,
     tMelt_ps:f?.meltStart??null,tLimit_ps:f?.limitTime??null,liquidTime_ps:k.liquidTime?.peak??null});
  }
+ if(r.pair?.iteration){
+   const it=r.pair.iteration;
+   Object.assign(s,{pumpResidual:it.residual,pumpIterations:it.maxIterations,pumpFailed:it.failed,pumpSteps:it.steps});
+ }
  if(r.motion){
    const u=r.signal.at(-1),m=r.motion,w=r.em,ready=r.status<3&&u.liquidPeak<=1e-6&&u.unresolved_um3<=1e-12;
-   Object.assign(s,{emWave:p.emWave,epLaw:p.epLaw,hotD_cm2s:p.hotD,hotV_um_ps:p.hotV,ep_ps:p.ep,vCrit_ms:p.vCrit,phasePower:p.phasePower,speLength_nm:p.speLength,
+   Object.assign(s,{emWave:p.emWave,epLaw:p.epLaw,gridZ:p.gridZ,gridR:p.gridR,gridT:p.gridT,waveWindow:p.waveWindow,hotD_cm2s:p.hotD,hotV_um_ps:p.hotV,ep_ps:p.ep,vCrit_ms:p.vCrit,phasePower:p.phasePower,speLength_nm:p.speLength,
      aFormal_um3:u.amorphous_um3,aResidual_um3:ready?u.amorphous_um3:null,aPeak_um3:m.peakA,
      aMade_um3:m.formed,aSPE_um3:m.annealed,aRemelt_um3:m.remelt,unclassified_um3:u.unresolved_um3,
      zAformal_um:k.amorphous.z,phaseError:check.structure,hotPeak_J_cm3:k.hotPeak.peak,backRatio:k.backWave?.peak??null,

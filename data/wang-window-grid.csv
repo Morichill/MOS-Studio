@@ -1,0 +1,4 @@
+series,delayB_ps,zSplit,rSplit,tSplit,window,nz,nr,steps,volumeFormal_um3,volumeResidual_um3,liquidPeak_um3,zAmorphous_um,absorbed_nJ,reflected_pJ,nMax_cm3,tLimit_ps,maxPhase,edge,pumpResidual,pumpFailed,status,flags
+"window",-4,1,2,1,1.5,150,76,320,0,,0,,441.7730841587022,0.006902254308166215,133861834429823630000,,1.1873204156613235,0.05316331344134233,0.0029955418053528903,0,3,"degenerate|coincident|wave-grid|front|kinetics|heating|critical|plasma|early"
+"window",0,1,2,1,1.5,150,76,319,0,,0,,445.4475437697879,0.007732667286857475,133860916370276660000,,1.1692611302400318,0.05726033822649247,0.0029812461676309793,0,3,"degenerate|coincident|wave-grid|front|kinetics|heating|critical|plasma|early"
+"window",2,1,2,1,1.5,150,76,320,0,,0,,448.80798511514786,0.008031147186481725,133859669149175200000,,1.178254851747796,0.05946124848505108,0.002991734886318993,0,3,"degenerate|coincident|wave-grid|front|kinetics|heating|critical|plasma|early"

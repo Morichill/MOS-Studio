@@ -21,7 +21,7 @@ function study(name,list){
  doc[name]=rows;write(name,rows);console.log(name,rows.length);
 }
 for(const k of Object.keys(L.presetChanges)){
- if(["power","mos1550","mosVolume","mosInterface","mosPair","wangPair","wangFront","meltCycle","wangMotion","fastFreeze"].includes(k))continue; // Replicate the original 2.0 series. The new benchmark is in study21.cjs.
+ if(["power","mos1550","mosVolume","mosInterface","mosPair","wangPair","wangFront","meltCycle","wangMotion","fastFreeze","wangConverge"].includes(k))continue; // Replicate the original 2.0 series. The new benchmark is in study21.cjs.
  const r=run(k);project(k,r.p);const {out,transfer}=D.iv(r);
  datasets[k]={s:summarize(r),out,transfer,axis:X.axial(r,r.p.probeR),response:r.signal,radial:X.crossSection(r,r.p.probeZ)};
  write(k+"-axis",datasets[k].axis);write(k+"-transient",r.signal);write(k+"-output",out);write(k+"-transfer",transfer);

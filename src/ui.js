@@ -1,12 +1,12 @@
 "use strict";
 const L=Laser,D=Device,X=Experiment;
-const examples={fastFreeze:"Si · аморфизация и зонд",wangMotion:"Wang 2025 · кинетика Si",wangFront:"Wang 2025 · проверка провала",meltCycle:"Si · плавление и остывание",mosPair:"МОП · два фокуса A + B",wangPair:"Wang 2025 · граница модели",mos1550:"МОП · КНИ, 1550 нм",mosVolume:"МОП · объём Si, 800 фс",mosInterface:"МОП · дефекты границы",power:"IGBT · 3300 В, SRH + FS",buried:"IGBT · фокус в базе, 200 фс",mos:"МОП · КНИ, 532 нм",ring:"МОП · кольцо, 10 пс",nano:"МОП · нагрев, 10 нс",sheet:"МОП · заданный слой",gan:"GaN · УФ, 355 нм",tpa:"GaN · два фотона, 600 нм",gaas:"GaAs · ближний ИК, 800 нм",pulseTrain:"GaAs · 20 импульсов",igbt:"IGBT · без новых центров"};
+const examples={wangConverge:"Wang 2025 · сетка и встречное поле",fastFreeze:"Si · аморфизация и зонд",wangMotion:"Wang 2025 · кинетика Si",wangFront:"Wang 2025 · проверка провала",meltCycle:"Si · плавление и остывание",mosPair:"МОП · два фокуса A + B",wangPair:"Wang 2025 · граница модели",mos1550:"МОП · КНИ, 1550 нм",mosVolume:"МОП · объём Si, 800 фс",mosInterface:"МОП · дефекты границы",power:"IGBT · 3300 В, SRH + FS",buried:"IGBT · фокус в базе, 200 фс",mos:"МОП · КНИ, 532 нм",ring:"МОП · кольцо, 10 пс",nano:"МОП · нагрев, 10 нс",sheet:"МОП · заданный слой",gan:"GaN · УФ, 355 нм",tpa:"GaN · два фотона, 600 нм",gaas:"GaAs · ближний ИК, 800 нм",pulseTrain:"GaAs · 20 импульсов",igbt:"IGBT · без новых центров"};
 const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"Антигаусс · диск",flat:"Плоский диск",super:"Супергаусс"},pulse:{pair:"Два фокуса A + B",satellite:"Гаусс и спутник",gauss:"Гаусс",rect:"Прямоугольник",sech:"sech²",double:"Пара гауссовых"},
  input:{energy:"Энергия импульса",peak:"Пиковая мощность",average:"Средняя мощность",fluence:"Пиковый флюенс в перетяжке"},
  source:{front:"От затвора",back:"С тыла"},focusMode:{waist:"Радиус w₀",na:"Апертура NA"},stack:{soi:"Кремний на изоляторе",bulk:"Объёмный кремний"},
  recombBase:{srh:"SRH и слой",abc:"SRH, слой, B и Оже при p ≈ n"},
  epLaw:{fixed:"Постоянное τₑₚ",density:"Замедление τₑₚ(n)"},
- emWave:{two:"E± и нелинейное поле",linear:"E± только в линейной оптике",forward:"Без обратной волны"},
+ emWave:{iterated:"Самосогласованные E± по столбцам",two:"E± и нелинейное поле",linear:"E± только в линейной оптике",forward:"Без обратной волны"},
  frontModel:{kinetic:"Кинетика a-Si и волны",off:"Исходная модель 2.3",reflect:"Только отражение",heat:"Фазы без отражения",coupled:"Отражение и фазы"},
  meltOptics:{liquid:"С учётом расплава",solid:"Как у кристалла"},
  pairLaw:{wang:"Друде + распад по Wang",abc:"Коэффициенты A, B, C"},
@@ -84,7 +84,12 @@ function fields(reset=false){
    group("Исходные ловушки","clock",num("trapSheet","Плотность","см⁻²")+num("capture","Захват σ",sig)+num("emit","Эмиссия τ","пс")+num("trapSign","Заряд / q")+hint("Заполнение изменяет потенциал затвора во время импульса. Центры этого раздела не добавляются к остаточным."));
  }
  if(side==="sim"){
-  html=group("Численный эксперимент","grid",sel("quality","Разрешение сетки")+num("probeZ","Зонд z",um)+num("probeR","Зонд r",um)+num("delay","Срез ВАХ","пс")+num("tail","После света","пс")+hint("Зонд задаёт, где измерять n(t) и T(t). Нуль времени соответствует центру импульса A для пары."))+
+  html=(p.pulse==="pair"&&p.frontModel==="kinetic"?group("Разрешение и полевое уравнение","grid",
+    num("gridZ","Сгущение около фокусов по z","×")+num("gridR","Сгущение по r","×")+
+    num("gridT","Сгущение по времени","×")+(p.propagation==="wave"?num("waveWindow","Радиус волновой области","×"):"")+
+    (p.emWave==="iterated"?num("pumpTol","Допуск итераций", "рад / опт. толщина",true):"")+
+    hint("Для проверки сходимости меняйте один множитель за расчёт. Осевое сгущение делит исходные ячейки в пределах 12 Zᵣ от каждого фокуса.")):"")+
+   group("Численный эксперимент","grid",sel("quality","Разрешение сетки")+num("probeZ","Зонд z",um)+num("probeR","Зонд r",um)+num("delay","Срез ВАХ","пс")+num("tail","После света","пс")+hint("Зонд задаёт, где измерять n(t) и T(t). Нуль времени соответствует центру импульса A для пары."))+
    group("Перенос и рекомбинация","wave",num("D","Диффузия D","см²/с")+num("tau","Время τ₀","нс")+(wang?hint("τ₀ применяется к фотосбору. Для оптической плазмы задан квадратичный распад в разделе «Лазер»."):num("B","Коэф. B","см³/с")+num("auger","Оже C","см⁶/с")+num("radEscape","Выход излучения B","0…1",true)))+
    group("Релаксация и тепло","sun",num("T0","Начальная T","К")+num("ep","Время τₑₚ","пс")+num("K","Проводимость","Вт/м·К")+num("Cvol","Теплоёмкость","Дж/см³·К")+num("heatSink","Теплоотвод на тыле","МВт/м²·К",true));
  }
@@ -178,7 +183,7 @@ function init(){
  $("device").innerHTML=opts(Object.fromEntries(Object.entries(L.devices).map(([k,v])=>[k,v.label])),"igbt");
  $("example").innerHTML='<option disabled value="">Свой набор параметров</option>'+opts(examples,example);
  $("device").onchange=e=>openParams(L.preset(e.target.value),e.target.value);
- $("example").onchange=e=>{if(["wangMotion","fastFreeze"].includes(e.target.value)){side="laser";tab="beam";pairMode="motion"}if(["wangFront","meltCycle"].includes(e.target.value)){side="laser";tab="beam";pairMode=e.target.value==="wangFront"?"split":"front"}if(["mosPair","wangPair"].includes(e.target.value)){side="laser";tab="beam";pairMode="pulses"}if(["mos1550","mosInterface","mosVolume"].includes(e.target.value)){side="device";tab="silicon";siliconMode="mos"}if(e.target.value==="buried"){side="laser";tab="map"}if(e.target.value==="power"){side="device";labMode="profile";tab="lab"}openParams(L.preset(e.target.value),e.target.value)};
+ $("example").onchange=e=>{if(["wangMotion","fastFreeze","wangConverge"].includes(e.target.value)){side="laser";tab="beam";pairMode="motion"}if(["wangFront","meltCycle"].includes(e.target.value)){side="laser";tab="beam";pairMode=e.target.value==="wangFront"?"split":"front"}if(["mosPair","wangPair"].includes(e.target.value)){side="laser";tab="beam";pairMode="pulses"}if(["mos1550","mosInterface","mosVolume"].includes(e.target.value)){side="device";tab="silicon";siliconMode="mos"}if(e.target.value==="buried"){side="laser";tab="map"}if(e.target.value==="power"){side="device";labMode="profile";tab="lab"}openParams(L.preset(e.target.value),e.target.value)};
  $("reset").onclick=()=>openParams(L.preset(example||draft.type),example||draft.type);
  document.querySelector(".sectionhead").insertAdjacentHTML("afterbegin",'<button type="button" class="link" id="mobileparam">'+icon("sliders")+'Параметры</button>');
  $("mobileparam").onclick=()=>document.querySelector("aside").classList.toggle("folded");
@@ -214,7 +219,7 @@ function init(){
   draw();
  };
  $("save").onclick=()=>{
-  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.5",params:draft},null,2),"application/json")}
+  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.6",params:draft},null,2),"application/json")}
   catch(e){fail(e)}
  };
  $("download").onclick=()=>{if(current)downloadSheet(exportRows(),tab)};
