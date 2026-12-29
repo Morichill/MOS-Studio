@@ -113,9 +113,10 @@ function dualPanel(r){
    const flag=h?.limitTime!=null?'<div class="statusLine alert">С '+fmt(h.limitTime,4)+' пс превышен предел свойств жидкости. Все последующие значения формальны. Испарение не рассчитано.</div>':"";
    const it=r.pair.iteration;
    const causal=r.pair.causal;
-   const solver=causal?card("Двунаправленная накачка",rows([
+   const solver=causal?card(causal.full?"Двунаправленная накачка от поверхности":"Двунаправленная накачка",rows([
      ["Левый порт",causal.left_um,"мкм"],["Правый порт",causal.right_um,"мкм"],
-     ["Ячеек по z",causal.nz],["Колец",causal.nr],["Мельчайший шаг z",causal.minDz_nm,"нм"],
+     ["Ячеек по z",causal.nz],["Колец",causal.nr],["Радиус области",causal.radius_um,"мкм"],
+     ["Мельчайший шаг z",causal.minDz_nm,"нм"],["Крупнейший шаг z",causal.maxDz_nm,"нм"],
      ["Шаг поля",causal.dt_fs,"фс"],["Отмеченных для сгущения интервалов",causal.marked],
      ["Доля продольной компоненты A на входе",100*causal.A[1],"%"],
      ["Ушло радиально",causal.radial*1e9,"нДж"],["Остаток поля",causal.stored*1e9,"нДж"]
@@ -137,7 +138,8 @@ function dualPanel(r){
      twin(card("Оптический баланс",rows([["Отражено A",d.A.reflected*1e12,"пДж"],["Отражено B",d.B.reflected*1e12,"пДж"],["Поглощено в жидкости",d.liquidAbs*1e9,"нДж"],["Прошло",r.transmitted*1e9,"нДж"],["Невязка",r.check.optical]])+note(causal?"Поле проходит слои в обоих направлениях. Радиальный поглотитель входит в баланс отдельным потоком.":"В каждом радиальном столбце используется матрица рассеяния плоских слоёв. Обратная волна учтена в поглощении.") ,summaryLink),
        card(h?"Плавление и затвердевание":"Сценарии",(h?details:"")+'<div class="yactions">'+btn("cycleExample","Цикл Si")+btn("strongExample","Опыт Wang")+'</div>'))+
      (h?chart("frontH","Максимальная энтальпия на оси",btn("saveH","Профиль · CSV"),"Горизонтали показывают начало и завершение плавления. Указана максимальная энтальпия каждой ячейки за весь опыт."):""));
-   plot("frontPower",cycle,"t_ps",[graph("RA_W","От A"),graph("RB_W","От B","orange")],{x:"t, пс",y:"Вт",height:214,max:b.pair.right});
+   const backEnd=causal?.full?Math.min(cycle.at(-1).t_ps,b.pair.right+2*causal.right_um*b.n*1e6/L.c):b.pair.right;
+   plot("frontPower",cycle,"t_ps",[graph("RA_W","От A"),graph("RB_W","От B","orange")],{x:"t, пс",y:"Вт",height:214,max:backEnd});
    $("savePhase").onclick=()=>downloadSheet(cycle,"phase-time");
    if(h){
      plot("frontMelt",cycle,"t_ps",[graph("volume_um3","Жидкая фаза","orange")],{x:"t, пс",y:"мкм³",height:214});

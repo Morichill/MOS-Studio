@@ -30,7 +30,11 @@ function beam(p){
   extent:Math.max(-left,right)/p.width,pair:{left,right,A:info(a),B:info(b)}};
 }
 function timeline(p,b){
- const {left,right}=b.pair,end=right+p.tail;
+ const {left,right}=b.pair;
+ const full=p.fullPump&&p.frontModel==="kinetic"&&p.emWave==="causal";
+ const lastZ=Math.min(p.depth,Math.max(p.focus,p.focusB)+p.pumpSpan);
+ const flight=full?lastZ*1e-6*b.n/c*1e12:0;
+ const end=right+flight+p.tail;
  const scale=[.62,1,1.65][p.quality-1]*(p.frontModel==="kinetic"?p.gridT:1),num=Math.ceil(48*scale);
  const times=new Set([left,right,end,0,p.delayB]);
  if(p.delay>left&&p.delay<end)times.add(p.delay);
@@ -43,8 +47,10 @@ function timeline(p,b){
    for(const [center,width] of [[0,p.width],[p.delayB,p.widthB]]){
      const dt=Math.min(.09,width/9)/p.gridT;
      const count=Math.ceil(2.8*width/dt);
-     if(count>80000)throw Error("Сократите длительность для временного расчёта.");
-     for(let i=-count;i<=count;i++)times.add(center+2.8*width*i/count);
+     const step=2.8*width/count;
+     const downstream=Math.ceil(flight/step);
+     if(count+downstream>80000)throw Error("Сократите длительность для временного расчёта.");
+     for(let i=-count;i<=count+downstream;i++)times.add(center+(full?step*i:2.8*width*i/count));
    }
  }
  const ts=[...times].sort((a,b)=>a-b).filter((t,i,u)=>!i||t-u[i-1]>1e-10);

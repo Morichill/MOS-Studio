@@ -28,7 +28,7 @@ jobs:
         shell: pwsh
         run: |
           $expected = (Get-Content downloads/SHA256SUMS.txt -Raw).Split(' ')[0]
-          if ((Get-FileHash downloads/MOS-Studio-2.8.0.msi).Hash -ne $expected) { throw 'MSI digest mismatch' }
+          if ((Get-FileHash downloads/MOS-Studio-2.9.0.msi).Hash -ne $expected) { throw 'MSI digest mismatch' }
       - run: npm run build
       - run: git diff --exit-code -- MOS-Studio-2.html src/constants.js
       - run: npm test

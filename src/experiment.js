@@ -68,7 +68,7 @@ function warnings(r){
  }
  if(r.pair?.causal){
    const m=r.pair.causal;
-   warn("causal-window","Двунаправленная накачка рассчитана в локальном окне. Ввод задан угловым спектром, оптика за портами заменена согласованным Si.",2);
+   warn("causal-window",m.full?"Двунаправленная накачка начинается у поверхности Si. Порты согласованы, повторное внутреннее отражение от поверхности отсутствует.":"Двунаправленная накачка рассчитана в локальном окне. Ввод задан угловым спектром, оптика за портами заменена согласованным Si.",2);
    if(m.iteration>.003)warn("causal-iteration","Изменение нелинейной фазы или оптической толщины за шаг материала выше 0,003. Проверьте сгущение по времени.",3);
    if(m.stored>1e-5*r.b.eff*r.b.energy&&m.stored>1e-20)warn("causal-tail","Оптическое поле осталось внутри окна к концу расчёта.",2);
    if(m.radial>.005*r.b.eff*r.b.energy&&m.radial>1e-20)warn("causal-edge","Более 0,5 % входной энергии ушло в радиальный поглотитель. Проверьте размер окна.",3);
@@ -183,7 +183,7 @@ function summary(r){
  }
  if(r.pair?.causal){
    const m=r.pair.causal;
-   Object.assign(s,{pumpAdaptive:p.pumpAdapt,pumpMarked:m.marked,pumpVector:p.vectorPump,pumpZCells:m.nz,
+   Object.assign(s,{pumpFull:m.full,pumpRadius_um:m.radius_um,pumpMinDz_nm:m.minDz_nm,pumpMaxDz_nm:m.maxDz_nm,pumpAdaptive:p.pumpAdapt,pumpMarked:m.marked,pumpVector:p.vectorPump,pumpZCells:m.nz,
      pumpRCells:m.nr,pumpStep_fs:m.dt_fs,pumpLeft_um:m.left_um,pumpRight_um:m.right_um,
      pumpRadial_nJ:m.radial*1e9,pumpStored_nJ:m.stored*1e9,pumpLag:m.iteration,pumpLongitudinalA:m.A[1]});
  }
