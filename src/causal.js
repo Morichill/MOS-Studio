@@ -38,9 +38,9 @@ function bessel(x){
  }
  return [a/samples,b/samples,d/samples];
 }
-function launch(p,b,g,focus,waist,vector){
+function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start]){
  const n=g.nr,k=2*pi*b.n/(p.lambda*1e-9);
- const z=g.z[g.pump.start]-focus;
+ const z=zLaunch-focus;
  const modes=vector?3:1,re=vec(modes*n),im=vec(modes*n);
  const angle=Math.asin(p.pupilNA/b.n),samples=Math.max(64,Math.ceil(1.4*k*g.rmax*Math.sin(angle)));
  for(let j=0;j<n;j++){
@@ -66,21 +66,21 @@ function launch(p,b,g,focus,waist,vector){
 }
 
 // CN for (d²/dr² + (1/r)d/dr - m²/r²)/(2k), in annular power coordinates.
-function diffraction(g,order,distance,k){
+function diffraction(g,order,distance,k,similarity=false){
  const {nr:n,radius,area,R}=g;
  const step=distance/(4*k),lo=vec(n),diag=vec(n),dr=vec(n),di=vec(n),cr=vec(n),ci=vec(n),wr=vec(n),wi=vec(n);
  for(let j=0;j<n;j++){
    const low=j?2*pi*R[j]/(radius[j]-radius[j-1]):0;
    const high=j+1<n?2*pi*R[j+1]/(radius[j+1]-radius[j]):0;
    lo[j]=j?step*low/Math.sqrt(area[j]*area[j-1]):0;
-   diag[j]=-step*((low+high)/area[j]+(order/radius[j])**2);
+   diag[j]=-step*((low+high)/area[j]+(order/radius[j])**2+(similarity?4*radius[j]**2:0));
  }
  for(let j=0;j<n;j++){
    const a=lo[j],b=lo[j+1]||0,x=1-(j?a*ci[j-1]:0),y=-diag[j]+(j?a*cr[j-1]:0);
    const d=x*x+y*y;
    dr[j]=x/d;di[j]=-y/d;cr[j]=b*di[j];ci[j]=-b*dr[j];
  }
- const cos=Math.cos(k*distance),sin=Math.sin(k*distance);
+ const carrier=similarity?0:k*distance,cos=Math.cos(carrier),sin=Math.sin(carrier);
  return function propagate(re,im,offset){
    for(let j=0;j<n;j++){
      const a=lo[j],x=re[offset+j]-(j?a*wi[j-1]:0),y=im[offset+j]+(j?a*wr[j-1]:0);
@@ -149,6 +149,7 @@ function make(p,b,g,time){
  const de=q*q/(e0*.18*9.1093837e-31*(w*w+collision*collision));
  const fields=[launch(p,b,g,p.focus*1e-6,b.waist,p.vectorPump),
    launch(p,b,g,p.focusB*1e-6,b.pair.B.waist,p.vectorPump)];
+ const upstream=p.surfacePump?root.Prefocus.make(p,b,g):null;
  const links=Array.from({length:8},(_,d)=>Array.from({length:modes},(_,m)=>diffraction(g,m,(d+1)*quantum/2,k)));
  const sponge=vec(n);
  for(let j=0;j<n;j++)sponge[j]=3e5*Math.max(0,(g.radius[j]/g.rmax-.78)/.22)**3;
@@ -229,10 +230,19 @@ function make(p,b,g,time){
    if(index>=limit)return target;
    medium(density,liquid);
    const start=index;
+   let input=fields,powerScale=[1,1];
+   if(upstream){
+     const batch=root.Prefocus.batch(timing,start,limit);
+     if(batch){
+       input=upstream.advance(batch.averages[0],batch.averages[1],batch.count*dt);
+       powerScale=input.map(({re,im})=>re.reduce((sum,v,j)=>sum+v*v+im[j]*im[j],0));
+     }
+     if(limit>Math.max(start,timing.count))upstream.relax((limit-Math.max(start,timing.count))*dt);
+   }
    while(index<limit&&(index<timing.count||live>=empty)){
      const pa=timing.power[0][index]||0,pb=timing.power[1][index]||0;
      const entranceA=Math.sqrt(pa),entranceB=Math.sqrt(pb);
-     ports[0].entered+=pa*dt;ports[1].entered+=pb*dt;
+     ports[0].entered+=pa*dt*powerScale[0];ports[1].entered+=pb*dt*powerScale[1];
      const slot=(index%cap)*stride;
      for(let i=0;i<nz;i++){
        const base=slot+i*span,z=first+i,d=g.dz[z],peak=pa+pb;
@@ -243,8 +253,8 @@ function make(p,b,g,time){
          const ep=plusR[local],ei=plusI[local],op=minusR[local],oi=minusI[local];
          for(let m=0;m<2*modes;m++){
            const h=m*n+j,k=base+h;
-           const a=fr[k]+(i===0?(m<modes?fields[0].re[h]*entranceA:fields[1].re[h-modes*n]*entranceB):0);
-           const b=fi[k]+(i===0?(m<modes?fields[0].im[h]*entranceA:fields[1].im[h-modes*n]*entranceB):0);
+           const a=fr[k]+(i===0?(m<modes?input[0].re[h]*entranceA:input[1].re[h-modes*n]*entranceB):0);
+           const b=fi[k]+(i===0?(m<modes?input[0].im[h]*entranceA:input[1].im[h-modes*n]*entranceB):0);
            const l=br[k],o=bi[k],evenR=a+l,evenI=b+o,oddR=a-l,oddI=b-o;
            const symmetric=(evenR**2+evenI**2)/2,antisymmetric=(oddR**2+oddI**2)/2;
            const incoming=a*a+b*b+l*l+o*o,backward=l*l+o*o;
@@ -275,7 +285,7 @@ function make(p,b,g,time){
          plasmaAbs+=free;liquidAbs+=liq;impactPairs+=induced;crossTPA+=2*share*(1-share)*ee;
          if(total>Math.max(1e-8,peak*1e-6))wave.maxPhaseStep=Math.max(wave.maxPhaseStep,phase[local]);
        }
-       live-=taken-pa*(i===0)-pb*(i===0);
+       live-=taken-(i===0?pa*powerScale[0]+pb*powerScale[1]:0);
        if(incident>Math.max(1e-8,peak*1e-4))wave.edgeFraction=Math.max(wave.edgeFraction,edge/incident);
        if(incident){
          live+=move(x,y,fr,fi,i,1,target);
@@ -315,7 +325,9 @@ function make(p,b,g,time){
    const peak=v=>L.peakZone(g,v).z;
    info.radial=ports[0].radial+ports[1].radial;
    return {causal:{...info,stored,dt_fs:dt*1e15,left_um:pump.left*1e6,right_um:pump.right*1e6,nz,nr:n,
-      marked:pump.marked,minDz_nm:quantum*1e9,maxDz_nm:Math.max(...sizes)*quantum*1e9,A:fields[0].parts,B:fields[1].parts},
+      marked:pump.marked,minDz_nm:quantum*1e9,maxDz_nm:Math.max(...sizes)*quantum*1e9,A:upstream?.parts[0]??fields[0].parts,B:upstream?.parts[1]??fields[1].parts},
+    upstream:upstream?.stats,
+    upstreamAbs:upstream?upstream.stats.absorbed[0]+upstream.stats.absorbed[1]:0,
     stored,radial:info.radial,reflected:ports[0].reflected+ports[1].reflected,A:ports[0],B:ports[1],energyA,energyB,fromA,fromB,backWave,
     zA:peak(energyA),zB:peak(energyB),zBA:peak(fromA),writeOnSeed:L.sumVolume(g,fromA)*1e6,
     seedOnWrite:L.sumVolume(g,fromB)*1e6,plasmaAbs,liquidAbs,crossTPA,impactPairs,
@@ -343,6 +355,6 @@ function refine(p,pilot){
  }
  return marks;
 }
-root.CausalPump={refine,layout,launch,diffraction,slab,make};
+root.CausalPump={refine,layout,clock,launch,diffraction,slab,make};
 if(typeof module!=="undefined")module.exports=root.CausalPump;
 })(globalThis);

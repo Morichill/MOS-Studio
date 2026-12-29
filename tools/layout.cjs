@@ -91,7 +91,7 @@ code{font:9.6pt Consolas;color:#006756}
 `;
 function publish(name,title,head,tail,css=""){
  const html='<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>'+title+'</title><style>'+style+css+'</style></head><body>'+
- pages.map(({section,content},i)=>'<article id="p'+(i+1)+'"><header><b>'+head+'</b><span>'+section+'</span></header><main>'+content+'</main><footer><span>MOS Studio 2.7 &nbsp; / &nbsp; '+tail+'</span><b>'+(i+1)+' &nbsp; / &nbsp; '+pages.length+'</b></footer></article>').join("\n")+'</body></html>';
+ pages.map(({section,content},i)=>'<article id="p'+(i+1)+'"><header><b>'+head+'</b><span>'+section+'</span></header><main>'+content+'</main><footer><span>MOS Studio 2.8 &nbsp; / &nbsp; '+tail+'</span><b>'+(i+1)+' &nbsp; / &nbsp; '+pages.length+'</b></footer></article>').join("\n")+'</body></html>';
  fs.writeFileSync("docs/"+name+".html",html);
 }
 const box=(s,warning=false)=>'<div class="note'+(warning?' warn':'')+'">'+s+'</div>';

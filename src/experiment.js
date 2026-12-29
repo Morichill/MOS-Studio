@@ -61,6 +61,11 @@ function warnings(r){
  if(p.damage==="yield")warn("yield","Коэффициент Y требует независимых данных по активным центрам. Вероятность структурного изменения по микроскопии не задаёт Y.");
  if(b.alpha>0&&b.ev<b.m.gap)warn("tail","При подзонном однофотонном поглощении энергия пары ограничена энергией одного фотона для обоих каналов. Проверьте долю паразитного поглощения.",2);
  if(r.pair&&p.frontModel!=="off"&&!r.pair.causal)warn("front","Оптический профиль заморожен на шаге. Плоские слои не учитывают поперечное рассеяние обратной волны. Пороговая оценка выделена в отдельный опыт.",2);
+ if(r.pair?.upstream){
+   const u=r.pair.upstream;
+   warn("surface-window","До левого порта используется однонаправленное распространение. Встречное поле регистрируется на порте.");
+   if(u.phase>.4||u.edge>.02||u.maxDensity>1e26)warn("surface-grid","Предфокальный этап вышел за пределы по локальной фазе, краю или плотности. Сравните сетки и положение порта.",3);
+ }
  if(r.pair?.causal){
    const m=r.pair.causal;
    warn("causal-window","Двунаправленная накачка рассчитана в локальном окне. Ввод задан угловым спектром, оптика за портами заменена согласованным Si.",2);
@@ -181,6 +186,12 @@ function summary(r){
    Object.assign(s,{pumpAdaptive:p.pumpAdapt,pumpMarked:m.marked,pumpVector:p.vectorPump,pumpZCells:m.nz,
      pumpRCells:m.nr,pumpStep_fs:m.dt_fs,pumpLeft_um:m.left_um,pumpRight_um:m.right_um,
      pumpRadial_nJ:m.radial*1e9,pumpStored_nJ:m.stored*1e9,pumpLag:m.iteration,pumpLongitudinalA:m.A[1]});
+ }
+ if(r.pair?.upstream){
+   const u=r.pair.upstream;
+   Object.assign(s,{inletA_nJ:u.port[0]*1e9,inletB_nJ:u.port[1]*1e9,
+     foreAbs_nJ:r.pair.upstreamAbs*1e9,foreTPA_nJ:u.two*1e9,foreDensity_cm3:u.maxDensity*1e-6,
+     forePhase:u.phase,foreEdge:u.edge,foreCells:u.planes,foreDose_Jcm3:u.peakDose,foreDoseZ_um:u.doseZ_um});
  }
  if(r.pair?.iteration){
    const it=r.pair.iteration;
