@@ -12,6 +12,9 @@ const defaults={end:380,outer:100,dr:.18,dz:.8,nt:24,tail:15000,
 function options(o={}){
  const x={...defaults,...o};
  for(const [key,value] of Object.entries(x)){
+   // Optional density-decay control, in cm³/s. Keep historical runs on
+   // the preset value so that their metadata remain reproducible.
+   if(key==="gammaPair"&&Number.isFinite(value)&&value>=0&&value<=1e-5)continue;
    if(!Object.hasOwn(defaults,key)||typeof value!==typeof defaults[key]||
      (typeof value==="number"&&!Number.isFinite(value)))throw Error("Invalid option "+key);
  }
@@ -77,7 +80,7 @@ function clock(o){
  }
  return {ts,last,A:pulse(0,width,o.A),B:pulse(o.delay,o.ps,o.B)};
 }
-function optical(o,p,b,g,probe){
+function optical(o,p,b,g,probe,fluence){
  const k0=2*pi/(p.lambda*1e-9),k=k0*b.n,w=k0*c,collision=3e14;
  const de=q*q/(e0*.18*9.1093837e-31*(w*w+collision*collision));
  const n2=p.kerr*1e-4;
@@ -173,7 +176,7 @@ function optical(o,p,b,g,probe){
  }
  if(o.bidirectional){
    const coupled=require("./return-wave.js").make({o,p,b,g,input,modes,links,damping,predict,
-     ports:{...ports},de,collisionRatio:collision/w,n2});
+     ports:{...ports},de,collisionRatio:collision/w,n2,fluence});
    if(o.selfConsistent)return coupled;
    const finish=coupled.finish;
    coupled.finish=()=>{
@@ -188,13 +191,20 @@ function solve(input,progress,probe){
  const o=options(input);
  const p={...L.preset("wangPupil"),energy:o.A,energyB:o.B,width:o.fs/1000,widthB:o.ps,
    delayB:o.delay,ionShare:o.impact,depth:1000};
+ if(o.gammaPair!==undefined)p.gammaPair=o.gammaPair;
  const b=L.beam(p),g=geometry(o,p),{ts,A,B,last}=clock(o),{k,nr,nz,volume}=g;
- if(probe){
+ const observe=probe?.observe;
+ const capture=observe?null:probe;
+ if(capture){
    if(o.bidirectional)throw Error("Fluence capture requires a forward single pulse");
    if(o.A*o.B)throw Error("Use a single pulse for the overlap estimate");
    probe.fluence=vec(k);probe.g=g;
  }
- const wave=optical(o,p,b,g,probe),ports=wave.ports;
+ if(observe&&probe.trackFluence){
+   if(!o.selfConsistent)throw Error("Mean intensity requires the coupled solver");
+   probe.integrated=vec(k);
+ }
+ const wave=optical(o,p,b,g,capture,probe?.integrated),ports=wave.ports;
  const heat=vec(k),hot=vec(k),n=vec(k),tMax=vec(k),absorbed=vec(k);
  const carrier=L.operator(g,false,p),thermal=Front.thermal(p,g,L.operator(g,true,p));
  const bath=globalThis.Kinetics.bath(p,g,thermal),Eg=b.m.gap*q;
@@ -215,10 +225,12 @@ function solve(input,progress,probe){
      absorbed[a]+=dU[a];n[a]=next;
    }
    L.transport(n,g,carrier,dt,tmp);
-   if(probe&&o.B===0&&Math.abs(ts[s]-2*p.width)<1e-10)probe.density=n.slice();
+   if(capture&&o.B===0&&Math.abs(ts[s]-2*p.width)<1e-10)capture.density=n.slice();
    bath.exchange(hot,n,dt,Math.exp(-dt/tau),-Math.expm1(-dt/tau)*tau/dt,tau);
    thermal.advance(dt,heat,ts[s]);
    bath.advance(dt,heat);
+   if(observe)observe({g,p,b,s,dt,time:ts[s],last,light:s<=last,n,hot,H:thermal.H,
+     dN,dU,absorbed,heat,volume,Eg,powerA:A[s],powerB:B[s]});
    for(let a=0;a<k;a++){
      nMax=Math.max(nMax,n[a]);
      if(heat[a]>tMax[a])tMax[a]=heat[a];

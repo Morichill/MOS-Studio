@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using System.Reflection;
-[assembly: AssemblyVersion("2.13.0.0")]
+[assembly: AssemblyVersion("2.14.0.0")]
 [assembly: AssemblyTitle("MOS Studio · Wang")]
 [assembly: AssemblyProduct("MOS Studio")]
 [assembly: AssemblyCompany("Morichill")]
@@ -164,7 +164,7 @@ sealed class Studio:Form {
         b.Cursor=Cursors.Hand;b.Click+=click;parent.Controls.Add(b);
     }
     public Studio(){
-        Text="MOS Studio 2.13   /   Объёмный кремний";
+        Text="MOS Studio 2.14   /   Объёмный кремний";
         Font=Regular;BackColor=Paper;ForeColor=Ink;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(1160,722);MinimumSize=new Size(1080,745);
@@ -177,6 +177,9 @@ sealed class Studio:Form {
         ActionButton(this,heat,"Нагрев по глубине",180,88,173,delegate{Switch(true);});
         ActionButton(this,plasma,"Распад плазмы",371,88,171,delegate{Switch(false,true);});
         ActionButton(this,transistor,"МОП  ·  ВАХ",550,88,135,delegate{Switch(false,false,true);});
+        ActionButton(this,new Button(),"Накопление дефектов",693,88,204,delegate{
+            using(var train=new Incubation()){train.ShowDialog(this);}
+        });
         ActionButton(this,new Button(),"Экспорт CSV",993,88,143,Export);
         Controls[Controls.Count-1].Anchor=AnchorStyles.Top|AnchorStyles.Right;
         foreach(var panel in new[]{input,experiments,devices}){
@@ -411,6 +414,7 @@ sealed class Studio:Form {
         if(Scores(20).Max()<1)throw new InvalidDataException("control");
         SetValues(700,-2);
         Directory.CreateDirectory(folder);
+        using(var train=new Incubation()){train.Verify(folder);}
         foreach(string value in new[]{"record","depth","memory","iv"}){
             Switch(value=="depth",value=="memory",value=="iv");
             Refresh();

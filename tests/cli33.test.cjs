@@ -71,6 +71,10 @@ test("Two-port CLI actually runs without a browser or Node packages",t=>{
  assert.ok(view[0].endsWith("Tmax_K,zT_um,edgeRatio"));
  assert.ok(v.balance<1e-6&&v.reflected_pJ>0&&v.Tmax_K>300);
  assert.ok(v.iterations>=2&&v.defect<1e-6);
+ assert.equal(v.nonthermal.volume_um3,0);
+ const centres=fs.readFileSync(path.join(dir,"field","centres.csv"),"utf8").trim().split(/\r?\n/);
+ assert.equal(centres.length,v.nz+1);
+ assert.ok(centres.slice(1).some(row=>Number(row.split(",")[1])>0));
 });
 test("Thermal cells beyond the matched port do not mask a clipped maximum",()=>{
  const g={nr:2,k:8,z:[0,1e-6,2e-6,3e-6],depth:8e-6,pump:{start:1,sizes:[1,1],right:2.5e-6}};

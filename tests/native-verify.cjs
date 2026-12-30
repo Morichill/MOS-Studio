@@ -34,4 +34,33 @@ assert.equal(imported.length,before.length);
 for(const [i,line] of before.entries()){
  for(const [j,x] of line.split(",").entries())assert.equal(+imported[i][keys[j]],+x);
 }
-console.log("Native outputs verified: 4 views, 2 observation models, device currents and CLI import.");
+const I=require("../src/incubation.js");
+const rows=read("exposure34",20),primary=rows.find(v=>v.name==="positive");
+function checkModel(got,wanted){
+ assert.ok(Math.abs(+got-wanted)<1e-9*Math.max(1,wanted),got+" != "+wanted);
+}
+const train=exported("train");
+assert.equal(train.length,101);
+for(const [i,v] of train.entries()){
+ assert.equal(+v.pairs,i);
+ checkModel(v.centres_cm3,I.point(primary.dose_J_cm3,{...I.defaults,pulses:i}).point_cm3);
+}
+const depth=exported("layer"),layers=read("layers34").filter(v=>v.name==="positive");
+assert.equal(depth.length,primary.nz);
+for(const [i,v] of depth.entries()){
+ checkModel(v.z_um,layers[i].z_um);
+ checkModel(v.centres_cm3,I.point(layers[i].dose_J_cm3,I.defaults).point_cm3);
+}
+const delays=exported("delays");
+assert.equal(delays.length,11);
+for(const [i,v] of delays.entries()){
+ assert.equal(+v.delay_ps,2*i-10);
+ checkModel(v.centres_cm3,rows.find(r=>r.name==="site"+v.delay_ps).point_cm3);
+}
+const curve=exported("scatter"),fit=read("scatter34",9);
+assert.equal(curve.length,fit.length);
+for(const [i,v] of curve.entries()){
+ assert.equal(+v.pairs,fit[i].count);
+ checkModel(v.observed,fit[i].estimate);checkModel(v.normalized,fit[i].model);
+}
+console.log("Native outputs verified: 8 views, defect kinetics, scatter fit, currents and CLI import.");

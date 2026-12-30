@@ -41,7 +41,7 @@ function delayLine(tau,width,maxStep){
  }
  return {hr,hi,prepare,commit,energy,stages};
 }
-function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio,n2}){
+function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio,n2,fluence}){
  const {nr,nz,z,dz,k,volume}=g,arm=modes*nr,width=2*arm,size=width*nz;
  if(k>450000)throw Error("Return wave exceeds the CPU memory budget");
  const tr=vec(k),ti=vec(k),rr=vec(k),ri=vec(k),even=vec(k),odd=vec(k);
@@ -86,7 +86,7 @@ function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio
        ports.maxAttenuation=Math.max(ports.maxAttenuation,even[a],odd[a]);
        if(mean>1e10)ports.maxPhase=Math.max(ports.maxPhase,
           k0*dz[i]*Math.abs(Math.sqrt((Math.sqrt(real*real+im*im)+real)*.5)-b.n));
-       return;
+       return avg;
      }
      mid=next;mean=avg;
    }
@@ -129,7 +129,8 @@ function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio
              const x=d*fr[h],y=d*fi[h],s=br[offset+h],w=bi[offset+h];
              symmetric+=(x+s)**2+(y+w)**2;anti+=(x-s)**2+(y-w)**2;
            }
-           closeCell(a,i,.5*symmetric,.5*anti,n[a],liquid[a],dt);
+           const avg=closeCell(a,i,.5*symmetric,.5*anti,n[a],liquid[a],dt);
+           if(done&&fluence)fluence[a]+=dt*avg;
          }
          const t=tr[a],u=ti[a],r=rr[a],v=ri[a];
          for(let h=j;h<width;h+=nr){

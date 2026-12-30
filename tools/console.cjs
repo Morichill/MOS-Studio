@@ -4,6 +4,8 @@ const fs=require("node:fs");
 const path=require("node:path");
 const L=require("../src/physics.js"),X=require("../src/experiment.js");
 const {solve}=require("../src/march.js"),{record}=require("./wang-analysis.cjs");
+const material=require("../src/incubation.js");
+const read=require("./study-table.cjs");
 function input(file){
  const raw=fs.readFileSync(file,"utf8").replace(/^\uFEFF/,"");
  const v=JSON.parse(raw);
@@ -13,17 +15,18 @@ function input(file){
 function main(args){
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.13 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.14 · автономные расчёты · Node.js 22+",
      "node MOS-Solve.cjs device examples/mos1550.json output/si",
      "node MOS-Solve.cjs field examples/field33.json output/field",
      "node MOS-Solve.cjs record examples/record33.json output/record",
      "node MOS-Solve.cjs memory examples/record33.json output/memory",
+     "node MOS-Solve.cjs train examples/train34.json output/train",
      "Папка результата должна быть новой. Параметры, сводка и таблицы сохраняются локально."
    ].join("\n"));
    return;
  }
  const [mode,file,out]=args;
- if(!["device","record","memory","field"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
+ if(!["device","record","memory","field","train"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
@@ -35,9 +38,20 @@ function main(args){
    tables={axial:X.axial(result,p.probeR),signal:result.signal};
    const {transfer,out:output}=globalThis.Device.iv(result);
    Object.assign(tables,{transfer,output});
+ }else if(mode==="train"){
+   const {sample,...options}=settings;
+   const summaryRow=read("exposure34").find(r=>r.name===sample);
+   if(!summaryRow)throw Error("Неизвестный опыт. Проверьте sample в exposure34.csv");
+   const select=key=>read(key).filter(r=>r.name===sample);
+   const r=material.simulate(summaryRow,select("history34"),select("layers34"),options);
+   summary=r.summary;tables={series:r.series,depth:r.depth};
  }else if(mode==="field"){
-   const r=solve(settings,(step,n)=>console.error("CPU",step,"/",n));
-   summary=r.summary;tables={profile:r.profile};
+   const {defects,...field}=settings;
+   const params=material.settings(defects);
+   const tracking=material.tracker(params);
+   const r=solve(field,(step,n)=>console.error("CPU",step,"/",n),tracking);
+   summary={...r.summary,nonthermal:tracking.result(),defects:params};tables={profile:r.profile};
+   tables.centres=r.profile.map(row=>({z_um:row.z_um,...material.point(row.dose_J_cm3,params)}));
    // A single, numeric, self-contained file for import into the Windows viewer.
    const keys=["A","B","fs","ps","delay","end","nz","nr","steps","absorbed_nJ","Hratio",
      "balance","bidirectional","selfConsistent","Tmax_K","zT_um","edgeRatio"];
@@ -46,7 +60,6 @@ function main(args){
  }else{
    if(Object.keys(settings).some(k=>!["B","ps","fs","mix","bare","seed","shift"].includes(k)))
      throw Error("Неизвестный параметр пороговой модели");
-   const read=require("./study-table.cjs");
    const {scan,...result}=mode==="memory"
      ?require("./memory33.cjs").scanMemory(read("overlap33-joint"),read("overlap33-joint-700"),settings)
      :record(settings);

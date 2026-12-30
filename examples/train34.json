@@ -1,0 +1,10 @@
+{
+  "sample": "positive",
+  "pulses": 100,
+  "Hz": 1000,
+  "eta": 0.0001,
+  "cost_eV": 5,
+  "barrier_eV": 0.9,
+  "threshold_cm3": 2.6e21,
+  "volume_nm3": 1000
+}

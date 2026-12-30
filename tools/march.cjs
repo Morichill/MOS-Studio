@@ -107,6 +107,6 @@ async function main(args){
  if(args[0]==="--collect")return collect();
  return batch(args.length?args:Object.keys(series));
 }
-if(!isMainThread)calculate(workerData.name,workerData.settings);
+if(!isMainThread&&require.main===module)calculate(workerData.name,workerData.settings);
 else if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e);process.exitCode=1});
 module.exports={series,batch,validate,collect};

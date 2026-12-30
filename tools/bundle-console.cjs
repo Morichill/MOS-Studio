@@ -4,11 +4,14 @@
 const fs=require("node:fs"),path=require("node:path");
 const root=path.join(__dirname,"..");
 const files=["constants","physics","mos","wave","front","kinetic","causal","prefocus","pair","plasma",
-  "device","localization","experiment","march","return-wave"].map(f=>"src/"+f+".js");
+  "device","localization","experiment","march","return-wave","incubation"].map(f=>"src/"+f+".js");
 files.push("tools/wang-analysis.cjs","tools/memory33.cjs","tools/console.cjs");
 const read=require("./study-table.cjs");
 const tables=Object.fromEntries(["overlap33-joint","overlap33-joint-700"].map(k=>[k,
   read(k).map(({weight,relative,density_cm3})=>({weight,relative,density_cm3}))]));
+tables.exposure34=read("exposure34");
+tables.history34=read("history34").map(({name,nPeak_cm3,dt_ps,Hmax_J_cm3})=>({name,nPeak_cm3,dt_ps,Hmax_J_cm3}));
+tables.layers34=read("layers34").map(({name,z_um,nPeak_cm3,dose_J_cm3,H_J_cm3})=>({name,z_um,nPeak_cm3,dose_J_cm3,H_J_cm3}));
 const modules=files.map(f=>JSON.stringify(f)+":function(module,require){\n"+
  fs.readFileSync(path.join(root,f),"utf8").replace(/^#!.*\n/,"").replaceAll("\r\n","\n")+"\n}")
  .concat('"tools/study-table.cjs":function(module){const tables='+JSON.stringify(tables)+';module.exports=name=>tables[name]}').join(",\n");
