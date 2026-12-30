@@ -63,4 +63,33 @@ for(const [i,v] of curve.entries()){
  assert.equal(+v.pairs,fit[i].count);
  checkModel(v.observed,fit[i].estimate);checkModel(v.normalized,fit[i].model);
 }
-console.log("Native outputs verified: 8 views, defect kinetics, scatter fit, currents and CLI import.");
+const transmission=exported("optics"),screen=exported("screen"),optics=read("optics35",1505);
+const law=name=>optics.filter(v=>v.mode===name);
+const fixed=law("wang"),dynamic=law("dynamic");
+assert.equal(transmission.length,301);assert.equal(screen.length,301);
+for(const [i,r] of dynamic.entries()){
+ const v=transmission[i],m=screen[i];
+ checkModel(v.log10_N_cm3,Math.log10(r.density_cm3));checkModel(m.log10_N_cm3,+v.log10_N_cm3);
+ checkModel(v.transmission,r.transmission**3);checkModel(v.wang,fixed[i].transmission**3);
+ checkModel(m.mass,r.mass);checkModel(m.nu_fs,r.nu_fs);
+}
+const camera=exported("camera"),images=read("line35",1974).filter(v=>v.NA===.4&&v.offset===0);
+assert.equal(camera.length,141);
+for(const [i,v] of camera.entries()){
+ checkModel(v.z_um,images[i].z_um);
+ checkModel(v.T10,images[i].transmission);checkModel(v.T20,images[i+141].transmission);
+}
+const heat=exported("pulse"),calc=read("layers35").filter(v=>v.name==="positive"&&v.z_um>=260&&v.z_um<=340);
+assert.equal(heat.length,calc.length);
+for(const [i,v] of heat.entries()){
+ checkModel(v.z_um,calc[i].z_um);checkModel(v.H_dynamic_J_cm3,calc[i].H_J_cm3);
+ checkModel(v.H_wang_J_cm3,layers.find(r=>r.z_um===calc[i].z_um).H_J_cm3);
+}
+const gate=exported("gate"),e=read("dense35",23);
+assert.equal(gate.length,11);
+for(const [i,v] of gate.entries()){
+ assert.equal(+v.delay_ps,2*i-10);
+ checkModel(v.dynamic_1e18_cm3,e.find(r=>r.name==="site"+v.delay_ps).point_cm3/1e18);
+ checkModel(v.wang_1e18_cm3,rows.find(r=>r.name==="site"+v.delay_ps).point_cm3/1e18);
+}
+console.log("Native outputs verified: 13 views, optics, camera, field, defect kinetics, scatter fit, currents and CLI import.");

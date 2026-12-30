@@ -1,0 +1,7 @@
+{
+  "density_cm3": 2.85e20,
+  "length_um": 3,
+  "mode": "dynamic",
+  "background_fs": 0.3,
+  "epsilon": 11.7
+}

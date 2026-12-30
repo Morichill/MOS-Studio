@@ -1,0 +1,15 @@
+{
+  "A": 140,
+  "B": 400,
+  "fs": 200,
+  "ps": 10,
+  "delay": 20,
+  "end": 360,
+  "dr": 0.22,
+  "dz": 1.2,
+  "nt": 16,
+  "bidirectional": true,
+  "selfConsistent": true,
+  "returnFs": 16,
+  "plasma": { "mode": "dynamic" }
+}

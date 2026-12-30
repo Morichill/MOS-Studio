@@ -3377,6 +3377,7 @@ if(typeof module!=="undefined")module.exports=root.Experiment;
 "use strict";
 const L=require("./physics.js"),C=globalThis.CausalPump,Front=globalThis.SiFront;
 const {localize}=require("./localization.js");
+const screening=require("./screening.js");
 const {vec,pi,q,c,e0}=L;
 const defaults={end:380,outer:100,dr:.18,dz:.8,nt:24,tail:15000,
   A:140,B:400,delay:20,fs:200,ps:11,impact:0,vector:true,wide:true,mode:"surface",
@@ -3384,6 +3385,7 @@ const defaults={end:380,outer:100,dr:.18,dz:.8,nt:24,tail:15000,
 function options(o={}){
  const x={...defaults,...o};
  for(const [key,value] of Object.entries(x)){
+   if(key==="plasma"){x.plasma=screening.settings(value);continue}
    // Optional density-decay control, in cm³/s. Keep historical runs on
    // the preset value so that their metadata remain reproducible.
    if(key==="gammaPair"&&Number.isFinite(value)&&value>=0&&value<=1e-5)continue;
@@ -3453,6 +3455,7 @@ function clock(o){
  return {ts,last,A:pulse(0,width,o.A),B:pulse(o.delay,o.ps,o.B)};
 }
 function optical(o,p,b,g,probe,fluence){
+ const plasmaLaw=o.plasma?screening.make(o.plasma,p.lambda*1e-9):null;
  const k0=2*pi/(p.lambda*1e-9),k=k0*b.n,w=k0*c,collision=3e14;
  const de=q*q/(e0*.18*9.1093837e-31*(w*w+collision*collision));
  const n2=p.kerr*1e-4;
@@ -3505,9 +3508,10 @@ function optical(o,p,b,g,probe,fluence){
        // For constant permittivity the Beer mean is an integral, not I_in.
        let it=0;
        for(;it<12;it++){
-         const plasma=de*mid*solid;
+         const chi=plasmaLaw?.lookup(mid);
+         const plasma=(chi?chi[0]:de*mid)*solid;
          real=b.n*b.n-plasma+f*(7.1**2-7.2**2-b.n**2)+2*b.n*n2*mean;
-         drude=plasma*collision/w;
+         drude=chi?chi[1]*solid:plasma*collision/w;
          two=b.n*beta*solid*mean/k0;
          im=drude+two+f*2*7.1*7.2;
          const mod=Math.sqrt(real*real+im*im);
@@ -3519,7 +3523,9 @@ function optical(o,p,b,g,probe,fluence){
          born=im?cost*(two/im)/(2*b.photon)+impact:0;
          const next=globalThis.PulsePair.decay(nc,born*.5,dt*.5,p.gammaPair*1e-6);
          const avg=opticalDepth?intensity*(loss/opticalDepth):intensity;
-         residual=k0*d*(de*Math.abs(next-mid)/(2*b.n)+
+         const updated=plasmaLaw?.lookup(next);
+         const error=updated?Math.abs(updated[0]*solid-plasma)+Math.abs(updated[1]*solid-drude):de*Math.abs(next-mid);
+         residual=k0*d*(error/(2*b.n)+
            (n2+beta/k0)*Math.abs(avg-mean));
          if(residual<1e-7)break;
          mid=next;mean=avg;
@@ -3548,7 +3554,7 @@ function optical(o,p,b,g,probe,fluence){
  }
  if(o.bidirectional){
    const coupled=require("./return-wave.js").make({o,p,b,g,input,modes,links,damping,predict,
-     ports:{...ports},de,collisionRatio:collision/w,n2,fluence});
+     ports:{...ports},de,collisionRatio:collision/w,n2,fluence,plasmaLaw});
    if(o.selfConsistent)return coupled;
    const finish=coupled.finish;
    coupled.finish=()=>{
@@ -3690,7 +3696,7 @@ function delayLine(tau,width,maxStep){
  }
  return {hr,hi,prepare,commit,energy,stages};
 }
-function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio,n2,fluence}){
+function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio,n2,fluence,plasmaLaw}){
  const {nr,nz,z,dz,k,volume}=g,arm=modes*nr,width=2*arm,size=width*nz;
  if(k>450000)throw Error("Return wave exceeds the CPU memory budget");
  const tr=vec(k),ti=vec(k),rr=vec(k),ri=vec(k),even=vec(k),odd=vec(k);
@@ -3719,9 +3725,10 @@ function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio
    const area=g.area[a%nr],weight=phaseWeight[i],solid=1-f,gamma=p.gammaPair*1e-6;
    let mid=nc/(1+.5*gamma*dt*nc),mean=(se+so)/area;
    for(let it=0;it<20;it++){
-     const plasma=de*mid*solid;
+     const chi=plasmaLaw?.lookup(mid);
+     const plasma=(chi?chi[0]:de*mid)*solid;
      const real=b.n*b.n-plasma+f*(7.1**2-7.2**2-b.n**2)+2*b.n*n2*mean;
-     const drude=plasma*collisionRatio,tpa=b.n*b.beta*solid*mean/k0;
+     const drude=chi?chi[1]*solid:plasma*collisionRatio,tpa=b.n*b.beta*solid*mean/k0;
      const im=drude+tpa+f*2*7.1*7.2;
      coefficients(a,real,im,tpa,drude,mid);
      const loss=even[a]*se+odd[a]*so;
@@ -3729,7 +3736,9 @@ function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio
      const born=du*(two[a]/(2*b.photon)+impact[a]);
      const next=globalThis.PulsePair.decay(nc,.5*born,.5*dt,gamma);
      const avg=im*weight>1e-8?loss/(weight*im*area):((1+sinc[i])*se+(1-sinc[i])*so)/area;
-     const defect=k0*dz[i]*(de*Math.abs(next-mid)/(2*b.n)+(n2+b.beta/k0)*Math.abs(avg-mean));
+     const updated=plasmaLaw?.lookup(next);
+     const error=updated?Math.abs(updated[0]*solid-plasma)+Math.abs(updated[1]*solid-drude):de*Math.abs(next-mid);
+     const defect=k0*dz[i]*(error/(2*b.n)+(n2+b.beta/k0)*Math.abs(avg-mean));
      if(defect<1e-7){
        ports.residual=Math.max(ports.residual,defect);
        ports.maxAttenuation=Math.max(ports.maxAttenuation,even[a],odd[a]);
@@ -3998,6 +4007,151 @@ module.exports={atoms,hM,hL,kEV,eV,freq,omega,nLow,nHigh,defaults,settings,expon
  memoryLoss,train,point,packet,envelope,fluctuation,assess,tracker,counts,simulate};
 
 },
+"src/screening.js":function(module,require){
+"use strict";
+// Electron-hole friction at finite transfer frequency. All internal densities
+// are PAIR densities in m^-3. The optical susceptibility is not screened twice.
+const {q,h,c,e0,pi}=require("./physics.js");
+const m0=9.1093837e-31,hbar=h/(2*pi);
+const base=.18,me=.26,mh=1/(1/base-1/me);
+const band=1.12;
+const defaults={mode:"dynamic",background_fs:.3,kane_eV:1/band,
+  theta_eV:(2*h*c/(1550e-9*q)-band)/3,epsilon:11.7};
+const modes=["wang","mass","static","dynamic","drag"];
+function settings(input={}){
+ if(typeof input!=="object"||!input||Array.isArray(input))throw Error("Invalid plasma settings");
+ const p={...defaults,...input};
+ if(!modes.includes(p.mode)||Object.keys(p).some(k=>!Object.hasOwn(defaults,k)||
+    (k!=="mode"&&!Number.isFinite(p[k])))||p.background_fs<.01||p.background_fs>2||
+    p.theta_eV<.02||p.theta_eV>3||p.kane_eV<0||p.kane_eV>3||p.epsilon<2||p.epsilon>25)
+   throw Error("Invalid plasma settings");
+ return p;
+}
+// Gauss-Legendre on [0,end]. Nodes never sample a zero transfer speed.
+function rule(n,end){
+ if(!Number.isInteger(n)||n<4||n>128||!(end>0))throw Error("Invalid quadrature");
+ return Array.from({length:n},(_,i)=>{
+   let x=Math.cos(pi*(i+.75)/(n+.5)),s;
+   for(let j=0;j<20;j++){
+     let a=1,b=x;
+     for(let k=2;k<=n;k++){const next=((2*k-1)*x*b-(k-1)*a)/k;a=b;b=next}
+     s=n*(x*b-a)/(x*x-1);
+     const dx=b/s;x-=dx;
+     if(Math.abs(dx)<1e-15)break;
+   }
+   return {x:.5*end*(x+1),weight:end/((1-x*x)*s*s)};
+ });
+}
+const dawsonNodes=rule(32,1);
+function response(x){
+ // 1 + x Z(x) on the real axis with retarded boundary conditions.
+ let integral=0;
+ for(const {x:u,weight} of dawsonNodes)integral+=weight*Math.exp(-x*x*(1-u*u));
+ return {re:1-2*x*x*integral,im:Math.sqrt(pi)*x*Math.exp(-x*x)};
+}
+// Logarithm of the screened momentum-transfer cross section.
+// Integrate y/((y+a)^2+b^2) dy /2 from y=0 to X=(qmax/kappa)^2.
+function coulomb(X,a=1,b=0){
+ if(X===0)return 0;
+ const r=a*a+b*b;
+ if(X<1e-4*Math.sqrt(r))return X*X/(4*r)*(1-4*a*X/(3*r));
+ if(b===0)return .5*(Math.log1p(X/a)-X/(a+X));
+ return .25*Math.log1p(X*(X+2*a)/r)-.5*a/b*Math.atan2(b*X,r+a*X);
+}
+function inertia(n,m,g,alpha){
+ const par=hbar*hbar*(3*pi*pi*n/g)**(2/3)/(2*m0*m*q);
+ const scale=Math.sqrt(1+4*alpha*par);
+ return {m:m*scale,ef:2*par/(scale+1)};
+}
+function calculator(input,order=20){
+ const p=settings(input);
+ const speeds=rule(order,5).map(({x,weight})=>({u:x*x,w:2*x*weight*Math.exp(-x*x)}));
+ const common=rule(order,5).map(({x,weight})=>({x,w:2*weight*Math.exp(-x*x)/Math.sqrt(pi)}));
+ const alpha=p.mode==="wang"||p.mode==="drag"?0:p.kane_eV;
+ const potential=q*q/(4*pi*e0*p.epsilon);
+ const active=p.mode!=="wang"&&p.mode!=="mass";
+ const dynamic=p.mode!=="static";
+ function at(n){
+   if(!(n>=0&&Number.isFinite(n)))throw Error("Invalid SI density");
+   const e=inertia(n,me,6,alpha),hp=inertia(n,mh,1,alpha);
+   const mass=alpha===0?base:1/(1/e.m+1/hp.m),mu=mass*m0;
+   // Compressibility interpolation. Equal effective width for both fluids.
+   const theta=q*Math.hypot(p.theta_eV,(e.ef+hp.ef)/3);
+   const kap2=8*pi*potential*n/theta;
+   let log=0,nu=0;
+   if(active&&n){
+     const x0=8*mu*theta/(hbar*hbar*kap2);
+     if(dynamic){
+       const ratio=e.m/(e.m+hp.m);
+       for(const v of common){
+         const re=response(v.x*Math.sqrt(ratio)),rh=response(v.x*Math.sqrt(1-ratio));
+         const a=(re.re+rh.re)/2,b=(re.im+rh.im)/2;
+         for(const s of speeds)log+=v.w*s.w*coulomb(s.u*x0,a,b);
+       }
+     }else for(const s of speeds)log+=s.w*coulomb(s.u*x0);
+     nu=4*pi*n*potential**2/(3*mu*theta)*Math.sqrt(2*mu/(pi*theta))*log;
+   }
+   return {mass,nu:nu+p.background_fs*1e15,drag:nu,log,theta_eV:theta/q,kappa:Math.sqrt(kap2)};
+ }
+ return {at,p};
+}
+function dielectric(n,mass,nu,lambda=1550e-9,host=3.4757){
+ const w=2*pi*c/lambda;
+ const shift=q*q*n/(e0*m0*mass*(w*w+nu*nu)),im=shift*nu/w,re=host*host-shift;
+ const root=Math.hypot(re,im);
+ const nr=re>=0?Math.sqrt((root+re)/2):im/Math.sqrt(2*(root-re));
+ const ni=re>=0?im/Math.sqrt(2*(root+re)):Math.sqrt((root-re)/2);
+ return {shift,re,im,nr,ni,alpha_cm:4*pi*ni/lambda*.01};
+}
+// Precompute per-pair susceptibility. The local midpoint loop does not
+// evaluate quadrature or allocate an object. Below 10^12 cm^-3 interpolate
+// from the exact zero-density coefficients. Density itself is never clipped.
+function make(input,lambda=1550e-9,order=20,perDecade=48){
+ if(!(lambda>0&&Number.isInteger(perDecade)&&perDecade>=1&&perDecade<=256))throw Error("Invalid optical table");
+ const {at,p}=calculator(input,order);
+ const n0=1e18,scale=perDecade/Math.LN10,last=14*perDecade+1;
+ const r=new Float64Array(last+1),d=new Float64Array(last+1);
+ for(let i=0;i<=last;i++){
+   const n=i?n0*Math.exp((i-1)/scale):0,{mass,nu}=at(n);
+   const {shift,im}=dielectric(1,mass,nu,lambda);
+   r[i]=shift;d[i]=im;
+ }
+ const output=new Float64Array(2);
+ function lookup(n){
+   if(!(n>=0&&n<=1e32))throw Error("Density outside plasma table");
+   const x=n<n0?n/n0:1+scale*Math.log(n/n0);
+   const i=Math.min(last-1,x|0),u=x-i;
+   output[0]=n*(r[i]+u*(r[i+1]-r[i]));output[1]=n*(d[i]+u*(d[i+1]-d[i]));
+   return output;
+ }
+ return {lookup,at,p};
+}
+// For fixed N, any collision rate traces a circle in the epsilon plane.
+// The maximum Im(sqrt(epsilon)) is attained at a tangent to that circle.
+function upperAlpha(n,lambda=1550e-9,host=3.4757){
+ const radius=dielectric(n,base,0,lambda,host).shift/2;
+ const center=host*host-radius;
+ const ni=radius<2*center?radius/(2*Math.sqrt(center)):Math.sqrt(radius-center);
+ return 4*pi*ni/lambda*.01;
+}
+function state(model,density_cm3,length_um=1){
+ if(!(Number.isFinite(density_cm3)&&density_cm3>=0&&density_cm3<=1e25&&
+      Number.isFinite(length_um)&&length_um>=0&&length_um<=1e4))throw Error("Invalid plasma sample");
+ const n=density_cm3*1e6;
+ const {mass,nu,drag,log,kappa,theta_eV}=model.at(n);
+ const opt=dielectric(n,mass,nu);
+ const reflectance=((opt.nr-3.4757)**2+opt.ni**2)/((opt.nr+3.4757)**2+opt.ni**2);
+ return {mode:model.p.mode,density_cm3,length_um,mass,nu_fs:nu*1e-15,drag_fs:drag*1e-15,
+   tau_fs:1e15/nu,log,kappa_nm:kappa*1e-9,theta_eV,epsRe:opt.re,epsIm:opt.im,nr:opt.nr,
+   ni:opt.ni,alpha_cm:opt.alpha_cm,transmission:Math.exp(-opt.alpha_cm*length_um*1e-4),
+   phase_rad:2*pi*(opt.nr-3.4757)*length_um/1.55,reflectance};
+}
+function curve(model,length_um=1){
+ return Array.from({length:301},(_,i)=>state(model,10**(16+i/50),length_um));
+}
+module.exports={defaults,modes,settings,rule,response,coulomb,calculator,dielectric,make,upperAlpha,state,curve};
+
+},
 "tools/wang-analysis.cjs":function(module,require){
 "use strict";
 const L=require("../src/physics.js"),S=globalThis.SiFront;
@@ -4219,6 +4373,7 @@ const path=require("node:path");
 const L=require("../src/physics.js"),X=require("../src/experiment.js");
 const {solve}=require("../src/march.js"),{record}=require("./wang-analysis.cjs");
 const material=require("../src/incubation.js");
+const S=require("../src/screening.js");
 const read=require("./study-table.cjs");
 function input(file){
  const raw=fs.readFileSync(file,"utf8").replace(/^\uFEFF/,"");
@@ -4229,7 +4384,9 @@ function input(file){
 function main(args){
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.14 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.15 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs plasma examples/plasma35.json output/plasma",
+     "node MOS-Solve.cjs field examples/dense35.json output/dense",
      "node MOS-Solve.cjs device examples/mos1550.json output/si",
      "node MOS-Solve.cjs field examples/field33.json output/field",
      "node MOS-Solve.cjs record examples/record33.json output/record",
@@ -4240,7 +4397,7 @@ function main(args){
    return;
  }
  const [mode,file,out]=args;
- if(!["device","record","memory","field","train"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
+ if(!["device","record","memory","field","train","plasma"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
@@ -4252,6 +4409,11 @@ function main(args){
    tables={axial:X.axial(result,p.probeR),signal:result.signal};
    const {transfer,out:output}=globalThis.Device.iv(result);
    Object.assign(tables,{transfer,output});
+ }else if(mode==="plasma"){
+   const {density_cm3,length_um,...params}=settings;
+   const law=S.calculator(params);
+   summary={...S.state(law,density_cm3,length_um),parameters:law.p};
+   tables={optics:S.curve(law,length_um)};
  }else if(mode==="train"){
    const {sample,...options}=settings;
    const summaryRow=read("exposure34").find(r=>r.name===sample);
@@ -4265,6 +4427,11 @@ function main(args){
    const tracking=material.tracker(params);
    const r=solve(field,(step,n)=>console.error("CPU",step,"/",n),tracking);
    summary={...r.summary,nonthermal:tracking.result(),defects:params};tables={profile:r.profile};
+   if(field.plasma){
+     const law=S.calculator(field.plasma);
+     summary.atPeak=S.state(law,r.summary.nMax_cm3);
+     tables.optics=S.curve(law);
+   }
    tables.centres=r.profile.map(row=>({z_um:row.z_um,...material.point(row.dose_J_cm3,params)}));
    // A single, numeric, self-contained file for import into the Windows viewer.
    const keys=["A","B","fs","ps","delay","end","nz","nr","steps","absorbed_nJ","Hratio",

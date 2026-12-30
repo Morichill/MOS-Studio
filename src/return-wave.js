@@ -41,7 +41,7 @@ function delayLine(tau,width,maxStep){
  }
  return {hr,hi,prepare,commit,energy,stages};
 }
-function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio,n2,fluence}){
+function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio,n2,fluence,plasmaLaw}){
  const {nr,nz,z,dz,k,volume}=g,arm=modes*nr,width=2*arm,size=width*nz;
  if(k>450000)throw Error("Return wave exceeds the CPU memory budget");
  const tr=vec(k),ti=vec(k),rr=vec(k),ri=vec(k),even=vec(k),odd=vec(k);
@@ -70,9 +70,10 @@ function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio
    const area=g.area[a%nr],weight=phaseWeight[i],solid=1-f,gamma=p.gammaPair*1e-6;
    let mid=nc/(1+.5*gamma*dt*nc),mean=(se+so)/area;
    for(let it=0;it<20;it++){
-     const plasma=de*mid*solid;
+     const chi=plasmaLaw?.lookup(mid);
+     const plasma=(chi?chi[0]:de*mid)*solid;
      const real=b.n*b.n-plasma+f*(7.1**2-7.2**2-b.n**2)+2*b.n*n2*mean;
-     const drude=plasma*collisionRatio,tpa=b.n*b.beta*solid*mean/k0;
+     const drude=chi?chi[1]*solid:plasma*collisionRatio,tpa=b.n*b.beta*solid*mean/k0;
      const im=drude+tpa+f*2*7.1*7.2;
      coefficients(a,real,im,tpa,drude,mid);
      const loss=even[a]*se+odd[a]*so;
@@ -80,7 +81,9 @@ function make({o,p,b,g,input,modes,links,damping,predict,ports,de,collisionRatio
      const born=du*(two[a]/(2*b.photon)+impact[a]);
      const next=globalThis.PulsePair.decay(nc,.5*born,.5*dt,gamma);
      const avg=im*weight>1e-8?loss/(weight*im*area):((1+sinc[i])*se+(1-sinc[i])*so)/area;
-     const defect=k0*dz[i]*(de*Math.abs(next-mid)/(2*b.n)+(n2+b.beta/k0)*Math.abs(avg-mean));
+     const updated=plasmaLaw?.lookup(next);
+     const error=updated?Math.abs(updated[0]*solid-plasma)+Math.abs(updated[1]*solid-drude):de*Math.abs(next-mid);
+     const defect=k0*dz[i]*(error/(2*b.n)+(n2+b.beta/k0)*Math.abs(avg-mean));
      if(defect<1e-7){
        ports.residual=Math.max(ports.residual,defect);
        ports.maxAttenuation=Math.max(ports.maxAttenuation,even[a],odd[a]);

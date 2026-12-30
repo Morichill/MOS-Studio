@@ -5,6 +5,7 @@
 "use strict";
 const L=require("./physics.js"),C=globalThis.CausalPump,Front=globalThis.SiFront;
 const {localize}=require("./localization.js");
+const screening=require("./screening.js");
 const {vec,pi,q,c,e0}=L;
 const defaults={end:380,outer:100,dr:.18,dz:.8,nt:24,tail:15000,
   A:140,B:400,delay:20,fs:200,ps:11,impact:0,vector:true,wide:true,mode:"surface",
@@ -12,6 +13,7 @@ const defaults={end:380,outer:100,dr:.18,dz:.8,nt:24,tail:15000,
 function options(o={}){
  const x={...defaults,...o};
  for(const [key,value] of Object.entries(x)){
+   if(key==="plasma"){x.plasma=screening.settings(value);continue}
    // Optional density-decay control, in cm³/s. Keep historical runs on
    // the preset value so that their metadata remain reproducible.
    if(key==="gammaPair"&&Number.isFinite(value)&&value>=0&&value<=1e-5)continue;
@@ -81,6 +83,7 @@ function clock(o){
  return {ts,last,A:pulse(0,width,o.A),B:pulse(o.delay,o.ps,o.B)};
 }
 function optical(o,p,b,g,probe,fluence){
+ const plasmaLaw=o.plasma?screening.make(o.plasma,p.lambda*1e-9):null;
  const k0=2*pi/(p.lambda*1e-9),k=k0*b.n,w=k0*c,collision=3e14;
  const de=q*q/(e0*.18*9.1093837e-31*(w*w+collision*collision));
  const n2=p.kerr*1e-4;
@@ -133,9 +136,10 @@ function optical(o,p,b,g,probe,fluence){
        // For constant permittivity the Beer mean is an integral, not I_in.
        let it=0;
        for(;it<12;it++){
-         const plasma=de*mid*solid;
+         const chi=plasmaLaw?.lookup(mid);
+         const plasma=(chi?chi[0]:de*mid)*solid;
          real=b.n*b.n-plasma+f*(7.1**2-7.2**2-b.n**2)+2*b.n*n2*mean;
-         drude=plasma*collision/w;
+         drude=chi?chi[1]*solid:plasma*collision/w;
          two=b.n*beta*solid*mean/k0;
          im=drude+two+f*2*7.1*7.2;
          const mod=Math.sqrt(real*real+im*im);
@@ -147,7 +151,9 @@ function optical(o,p,b,g,probe,fluence){
          born=im?cost*(two/im)/(2*b.photon)+impact:0;
          const next=globalThis.PulsePair.decay(nc,born*.5,dt*.5,p.gammaPair*1e-6);
          const avg=opticalDepth?intensity*(loss/opticalDepth):intensity;
-         residual=k0*d*(de*Math.abs(next-mid)/(2*b.n)+
+         const updated=plasmaLaw?.lookup(next);
+         const error=updated?Math.abs(updated[0]*solid-plasma)+Math.abs(updated[1]*solid-drude):de*Math.abs(next-mid);
+         residual=k0*d*(error/(2*b.n)+
            (n2+beta/k0)*Math.abs(avg-mean));
          if(residual<1e-7)break;
          mid=next;mean=avg;
@@ -176,7 +182,7 @@ function optical(o,p,b,g,probe,fluence){
  }
  if(o.bidirectional){
    const coupled=require("./return-wave.js").make({o,p,b,g,input,modes,links,damping,predict,
-     ports:{...ports},de,collisionRatio:collision/w,n2,fluence});
+     ports:{...ports},de,collisionRatio:collision/w,n2,fluence,plasmaLaw});
    if(o.selfConsistent)return coupled;
    const finish=coupled.finish;
    coupled.finish=()=>{

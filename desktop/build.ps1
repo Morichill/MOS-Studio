@@ -15,5 +15,10 @@ $extra = Join-Path $PSScriptRoot 'Incubation.cs'
 $exposure = Join-Path $Tables 'exposure34.csv'
 $layers = Join-Path $Tables 'layers34.csv'
 $obs = Join-Path $Tables 'wang34-observations.csv'
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll $source $extra
+$plasma = Join-Path $PSScriptRoot 'Plasma.cs'
+$optics = Join-Path $Tables 'optics35.csv'
+$lines = Join-Path $Tables 'line35.csv'
+$dense = Join-Path $Tables 'dense35.csv'
+$newLayers = Join-Path $Tables 'layers35.csv'
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll $source $extra $plasma
 if ($LASTEXITCODE) {throw "Windows application build failed"}
