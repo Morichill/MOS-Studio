@@ -4738,6 +4738,19 @@ function make(p,g=J.makeGrid(p),changes={}){
    assemble(bias,null,0,null);
    return result(bias,null,0,0);
  }
+ // Schur complement of the circuit border. R receives the device
+ // correction and the return value is the electrode correction in VT.
+ function solveUpdate(coupled){
+   J.solveBand(M,R,half,coupled?column:null);
+   if(!coupled)return 0;
+   let rhs=loadResidual,schur=diagonal;
+   for(let i=0;i<state.length;i++){
+     rhs-=coupling[i]*R[i];schur-=coupling[i]*column[i];
+   }
+   const delta=rhs/schur;
+   for(let i=0;i<state.length;i++)R[i]-=delta*column[i];
+   return delta;
+ }
  function step(from,bias,dt=0,add=null){
    const prior=dt?from:null,inv=dt?1/dt:0;
    const coupled=dt&&load;
@@ -4750,16 +4763,7 @@ function make(p,g=J.makeGrid(p),changes={}){
        maxResidual=Math.max(maxResidual,last);maxNewton=Math.max(maxNewton,it-1);steps++;
        return result(bias,prior,inv,it-1);
      }
-     J.solveBand(M,R,half,coupled?column:null);
-     let delta=0;
-     if(coupled){
-       let rhs=loadResidual,schur=diagonal;
-       for(let i=0;i<state.length;i++){
-         rhs-=coupling[i]*R[i];schur-=coupling[i]*column[i];
-       }
-       delta=rhs/schur;
-       for(let i=0;i<state.length;i++)R[i]-=delta*column[i];
-     }
+     const delta=solveUpdate(coupled);
      let phi=Math.abs(delta),err=0;
      for(let i=0;i<state.length;i+=3){
        phi=Math.max(phi,Math.abs(R[i]));
