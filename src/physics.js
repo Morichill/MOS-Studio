@@ -83,7 +83,7 @@ function preset(name="mos"){
  return {...defaults,profile:[],K:mat.k,Cvol:mat.C/1e6,ep:mat.tep,D:mat.D,B:mat.B,auger:mat.Ca,...presetChanges[type],...(["wangFront","meltCycle","wangMotion","fastFreeze","wangConverge","wangCausal","wangSurface","wangFull","wangPupil"].includes(name)?presetChanges.wangPair:{}),...v};
 }
 const limits={
- collarA:[0,1.5],collarB:[0,1.5],sphericalA:[-10,10],sphericalB:[-10,10],chirpA:[-200,200],chirpB:[-200,200],outerGridR:[.25,4],pumpDiffraction:[1,8],inletMesh:[.5,4],pumpSpan:[2,30],pumpRadius:[2,30],pupilNA:[.05,2],adaptPhase:[.05,1],gridZ:[1,16],gridR:[1,4],gridT:[1,4],opticalTicks:[1,4],waveWindow:[1,2],pumpTol:[.0001,.02],
+ collarA:[0,1.5],collarB:[0,1.5],sphericalA:[-10,10],sphericalB:[-10,10],chirpA:[-200,200],chirpB:[-200,200],outerGridR:[.25,4],pumpDiffraction:[1,8],inletMesh:[.5,4],pumpSpan:[2,120],pumpRadius:[2,30],pupilNA:[.05,2],adaptPhase:[.05,1],gridZ:[1,16],gridR:[1,4],gridT:[1,4],opticalTicks:[1,4],waveWindow:[1,2],pumpTol:[.0001,.02],
  hotD:[0,30000],hotV:[.01,5],vCrit:[1,200],phasePower:[1,12],speLength:[1,5000],probeTime:[-1e5,1e5],probeSpan:[.2,12],
  thSeed:[.001,1e7],thBare:[.001,1e7],siteMix:[0,1],
  energyB:[0,1e7],widthB:[.19,10000],delayB:[-1e5,1e5],focusB:[-500,1000],waistB:[.04,1000],gammaPair:[0,1e-5],ionShare:[0,1],

@@ -1,6 +1,8 @@
 node_modules/
 .build/
 dist/
+MOS-Studio.exe
+__pycache__/
 .work/
 *.log
 *.user

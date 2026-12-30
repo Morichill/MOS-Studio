@@ -1,0 +1,15 @@
+[CmdletBinding()]
+param([string]$Tables, [string]$Output)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (!$Tables) { $Tables = Join-Path $root 'data' }
+if (!$Output) { $Output = Join-Path $root 'MOS-Studio.exe' }
+$compiler = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$axis = Join-Path $Tables 'march33-axis.csv'
+$runs = Join-Path $Tables 'march33.csv'
+$density = Join-Path $Tables 'overlap33-joint.csv'
+$high = Join-Path $Tables 'overlap33-joint-700.csv'
+$device = Join-Path $Tables 'device33.csv'
+$source = Join-Path $PSScriptRoot 'Studio.cs'
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll $source
+if ($LASTEXITCODE) {throw "Windows application build failed"}

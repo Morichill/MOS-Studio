@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+"use strict";
+const fs=require("node:fs");
+const path=require("node:path");
+const L=require("../src/physics.js"),X=require("../src/experiment.js");
+const {solve}=require("../src/march.js"),{record}=require("./wang-analysis.cjs");
+function input(file){
+ const raw=fs.readFileSync(file,"utf8").replace(/^\uFEFF/,"");
+ const v=JSON.parse(raw);
+ if(!v||typeof v!=="object"||Array.isArray(v))throw Error("Ожидается объект JSON");
+ return v;
+}
+function main(args){
+ if(!args.length||args[0]==="--help"){
+   console.log([
+     "MOS Studio 2.13 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs device examples/mos1550.json output/si",
+     "node MOS-Solve.cjs field examples/field33.json output/field",
+     "node MOS-Solve.cjs record examples/record33.json output/record",
+     "node MOS-Solve.cjs memory examples/record33.json output/memory",
+     "Папка результата должна быть новой. Параметры, сводка и таблицы сохраняются локально."
+   ].join("\n"));
+   return;
+ }
+ const [mode,file,out]=args;
+ if(!["device","record","memory","field"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
+ const settings=input(file);
+ let summary,tables;
+ if(fs.existsSync(out))throw Error("Папка результата уже существует");
+ if(mode==="device"){
+   if(settings.format!=="MOS-Studio/2"||!settings.params)throw Error("Ожидается проект MOS-Studio/2");
+   const p={...L.preset(settings.params.type),...settings.params};
+   const result=X.run(p);
+   summary=X.summary(result);
+   tables={axial:X.axial(result,p.probeR),signal:result.signal};
+   const {transfer,out:output}=globalThis.Device.iv(result);
+   Object.assign(tables,{transfer,output});
+ }else if(mode==="field"){
+   const r=solve(settings,(step,n)=>console.error("CPU",step,"/",n));
+   summary=r.summary;tables={profile:r.profile};
+   // A single, numeric, self-contained file for import into the Windows viewer.
+   const keys=["A","B","fs","ps","delay","end","nz","nr","steps","absorbed_nJ","Hratio",
+     "balance","bidirectional","selfConsistent","Tmax_K","zT_um","edgeRatio"];
+   const meta=Object.fromEntries(keys.map(k=>[k,+summary[k]]));
+   tables.view=r.profile.map(row=>({...row,...meta}));
+ }else{
+   if(Object.keys(settings).some(k=>!["B","ps","fs","mix","bare","seed","shift"].includes(k)))
+     throw Error("Неизвестный параметр пороговой модели");
+   const read=require("./study-table.cjs");
+   const {scan,...result}=mode==="memory"
+     ?require("./memory33.cjs").scanMemory(read("overlap33-joint"),read("overlap33-joint-700"),settings)
+     :record(settings);
+   summary=result;tables={response:[result.positive,...scan]};
+ }
+ fs.mkdirSync(path.dirname(out),{recursive:true});
+ fs.mkdirSync(out);
+ const json=(name,v)=>fs.writeFileSync(path.join(out,name+".json"),JSON.stringify(v,null,2)+"\n");
+ json("input",settings);json("summary",summary);
+ for(const [name,v] of Object.entries(tables))fs.writeFileSync(path.join(out,name+".csv"),X.csv(v)+"\r\n");
+ console.log(JSON.stringify(summary,null,2));
+}
+if(require.main===module)try{main(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}
+module.exports={main};

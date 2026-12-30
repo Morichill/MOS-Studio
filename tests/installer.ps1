@@ -3,9 +3,29 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$pkg = Join-Path $root 'downloads\MOS-Studio-2.12.0.msi'
+$pkg = Join-Path $root 'downloads\MOS-Studio-2.13.0.msi'
 $sum = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt') -Raw).Split(' ')[0]
 if ((Get-FileHash $pkg).Hash -ne $sum) { throw 'MSI digest mismatch' }
+$zip = Join-Path $root 'downloads\MOS-Studio-2.13.0-win.zip'
+$zipHash = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt'))[1].Split(' ')[0]
+if ((Get-FileHash $zip).Hash -ne $zipHash) { throw 'ZIP digest mismatch' }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$portable = [IO.Compression.ZipFile]::OpenRead($zip)
+try {
+    foreach ($path in 'MOS-Studio.exe','MOS-Solve.cjs','docs/Wang-2.13.pdf','data/march33.csv','examples/field33.json') {
+        if (!$portable.GetEntry($path)) { throw "Missing $path in portable ZIP" }
+    }
+    foreach ($entry in $portable.Entries) {
+        $rel = $entry.FullName
+        if ($rel -notmatch '^[a-zA-Z0-9._/-]+$' -or $rel.StartsWith('/') -or $rel.Contains('..')) { throw "Bad path: $rel" }
+        $stream = $entry.Open()
+        try { $actual = (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
+        if ($actual -ne (Get-FileHash -LiteralPath (Join-Path $root $rel)).Hash) { throw "ZIP mismatch: $rel" }
+    }
+    Write-Output "Verified $($portable.Entries.Count) files in portable ZIP."
+} finally {
+    $portable.Dispose()
+}
 $dir = Join-Path $env:LOCALAPPDATA 'MOS Studio'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'MOS Studio'
 $key = 'HKCU:\Software\Morichill\MOS Studio'
@@ -20,9 +40,9 @@ function Invoke-StudioMsi([string]$Action) {
 New-Item -ItemType Directory -Force -Path (Join-Path $root '.build') | Out-Null
 Invoke-StudioMsi 'i'
 try {
-    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.12.0') { throw 'Wrong version' }
+    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.13.0') { throw 'Wrong version' }
     $shell = New-Object -ComObject WScript.Shell
-    $links = @{'MOS Studio'='MOS-Studio-2.html';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf'}
+    $links = @{'MOS Studio'='MOS-Studio.exe';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf';'MOS Studio - Wang'='docs\Wang-2.13.pdf'}
     foreach ($entry in $links.GetEnumerator()) {
         $path = Join-Path $menu ($entry.Key+'.lnk')
         if (!(Test-Path -LiteralPath $path) -or $shell.CreateShortcut($path).TargetPath -ne (Join-Path $dir $entry.Value)) { throw "Bad shortcut: $path" }
@@ -34,6 +54,7 @@ try {
         $series = Get-Content -Raw -Encoding UTF8 (Join-Path $root $manifest) | ConvertFrom-Json
         foreach ($name in $series.PSObject.Properties.Name) { $required += "data\$name.csv" }
     }
+    $required += @('MOS-Solve.cjs','data\march33.csv','data\march33-axis.csv','data\sites33.csv','data\record33-range.csv','examples\field33.json','examples\record33.json')
     foreach ($rel in $required) {
         if (!(Test-Path -LiteralPath (Join-Path $dir $rel) -PathType Leaf)) { throw "Missing file: $rel" }
     }
@@ -41,7 +62,7 @@ try {
         $original = Join-Path $root $file.FullName.Substring($dir.Length+1)
         if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw "Mismatch: $original" }
     }
-    Write-Output "Verified $($payload.Count) files and 3 Start menu shortcuts."
+    Write-Output "Verified $($payload.Count) files and 4 Start menu shortcuts."
 } finally {
     Invoke-StudioMsi 'x'
 }

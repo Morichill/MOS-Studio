@@ -1,0 +1,14 @@
+{
+  "A": 140,
+  "B": 400,
+  "fs": 200,
+  "ps": 11,
+  "delay": 20,
+  "end": 360,
+  "dr": 0.18,
+  "dz": 0.8,
+  "nt": 24,
+  "bidirectional": true,
+  "selfConsistent": true,
+  "returnFs": 16
+}

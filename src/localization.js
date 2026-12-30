@@ -31,6 +31,23 @@ function localize(g,values,radius_um=1){
  return {integral:total,center_um:total?1e6*moment/total:null,
    q10_um:quantile(.1),q50_um:quantile(.5),q90_um:quantile(.9)};
 }
-root.Localization={localize};
+// A matched optical port removes the transmitted field from the mesh.
+// Downstream carrier/heat cells do not extend the optical window.
+function windowCheck(g,rise){
+ const {start,sizes,right}=g.pump;
+ if(!sizes.length||rise.length!==g.k)throw Error("Некорректная сетка нагрева");
+ const last=start+sizes.length-1;
+ let max=0,edge=0,index=0;
+ for(let i=start;i<=last;i++)for(let j=0;j<g.nr;j++){
+   const y=rise[i*g.nr+j];
+   if(y>max){max=y;index=i}
+   if(i===last)edge=Math.max(edge,y);
+ }
+ const fraction=max?edge/max:0;
+ const physical=right>=g.depth-1e-12;
+ return {fraction,margin_um:max?(right-g.z[index])*1e6:null,physical,
+    truncated:!physical&&max>0&&(index===last||fraction>.8)};
+}
+root.Localization={localize,windowCheck};
 if(typeof module!=="undefined")module.exports=root.Localization;
 })(globalThis);

@@ -18,7 +18,8 @@ if (!$WixDir) {
     Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
 }
 $WixDir = (Resolve-Path -LiteralPath $WixDir).Path
-$version = '2.12.0'
+$version = '2.13.0'
+& (Join-Path $root 'desktop\build.ps1')
 $msi = Join-Path $out "MOS-Studio-$version.msi"
 # Per-user component identity follows the installed relative path.
 function Get-ComponentId([string]$Relative) {
@@ -30,7 +31,7 @@ function Get-ComponentId([string]$Relative) {
     return [Guid]::new([byte[]]$bytes[0..15])
 }
 $groups = [ordered]@{
-    'INSTALLDIR' = @('MOS-Studio-2.html')
+    'INSTALLDIR' = @('MOS-Studio-2.html','MOS-Solve.cjs','MOS-Studio.exe')
     'DataDir' = @('data\rev23.json','data\wang-focus.csv','data\wang-limit.csv',
         'data\pair-control.csv','data\pair-depth.csv','data\pair-iv.csv','data\pair-delay.csv',
         'data\pair-focus.csv','data\pair-mesh.csv','data\pair-variants.csv',
@@ -38,12 +39,13 @@ $groups = [ordered]@{
         'data\front-delay.csv','data\front-variants.csv','data\split-delay.csv','data\split-variants.csv','data\split-bounds.csv',
         'data\rev25.json','data\kin-axis.csv','data\kin-base.csv','data\kin-compare.csv','data\kin-cycle.csv','data\kin-density.csv','data\kin-probe.csv','data\kin-time.csv','data\kin-transport.csv','data\kin-variants.csv','data\wang-grid.csv','data\wang-fine-grid.csv','data\wang-weak-grid.csv','data\causal-base.csv','data\causal-fine.csv','data\causal-control.csv','data\causal-weak.csv','data\causal-moderate.csv','data\surface-base.csv','data\surface-window.csv','data\surface-mesh.csv','data\surface-weak.csv','data\surface-dose.csv','data\surface-reference.csv',
         'data\full-base.csv','data\full-window.csv','data\full-mesh.csv','data\full-weak.csv','data\full-deep-weak.csv','data\full-adaptive.csv','data\radial30-strong.csv','data\radial30-delay.csv','data\radial30-weak.csv','data\radial30-linear.csv','data\radial30-phase.csv','data\radial30-entrance.csv','data\radial30-reference.csv','data\pupil31-linear.csv','data\pupil31-weak.csv','data\pupil31-positive.csv','data\pupil31-corrected.csv','data\pupil31-pupil.csv','data\pupil31-delay.csv','data\pupil31-delay-fine.csv','data\radiation32.csv','data\track32-front.csv','data\track32-rear.csv','data\ramo32-front.csv','data\ramo32-rear.csv','data\photo32.csv','data\tct32.csv','data\scan32.csv','data\oxide32.csv','data\emission32.csv','data\slab32.csv','data\photon32.csv','data\linear32.csv','data\strong32.csv','data\strong32-status.json','data\full-controls.csv','data\full-reference.csv')
-    'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf')
+    'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf','docs\Wang-2.13.pdf')
     'ExamplesDir' = @(Get-ChildItem (Join-Path $root 'examples') -File | Where-Object Extension -In '.json','.csv' | Sort-Object Name | ForEach-Object {'examples\'+$_.Name})
     'LegacyDir' = @('legacy\MOS-Studio.html')
     'OldPdfDir' = @('legacy\output\pdf\MOS-study.pdf')
     'OldExamplesDir' = @(Get-ChildItem (Join-Path $root 'legacy\examples') -File -Filter '*.json' | Sort-Object Name | ForEach-Object {'legacy\examples\'+$_.Name})
 }
+$groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*33*.csv' -File | Where-Object Name -Match '^(march|record|overlap|sites|memory|device)33' | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
 $parts = @()
 $refs = @()
 foreach ($group in $groups.GetEnumerator()) {
@@ -64,7 +66,7 @@ foreach ($group in $groups.GetEnumerator()) {
 }
 $xml = @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-<Product Id="FB0AAD89-9AA9-4824-8F8A-0654ABCD23BD" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
+<Product Id="1745AFB1-C980-4F07-9180-4F28E2664B94" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
  <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="MOS Studio $version - offline silicon simulator"/>
  <MajorUpgrade DowngradeErrorMessage="A newer MOS Studio is already installed."/>
  <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
@@ -85,7 +87,8 @@ $xml = @"
  $parts
  <DirectoryRef Id="StudioMenu">
   <Component Id="Shortcuts" Guid="54AC08B0-02E1-48DF-8B1B-7745300FEC5A">
-   <Shortcut Id="Launch" Name="MOS Studio" Target="[INSTALLDIR]MOS-Studio-2.html" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="Launch" Name="MOS Studio" Target="[INSTALLDIR]MOS-Studio.exe" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="Wang" Name="MOS Studio - Wang" Target="[DocsDir]Wang-2.13.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Manual" Name="MOS Studio - Tutorial" Target="[DocsDir]Tutorial.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Report" Name="MOS Studio - Physics" Target="[DocsDir]Physics.pdf" WorkingDirectory="INSTALLDIR"/>
    <RemoveFolder Id="StudioMenu" On="uninstall"/>
@@ -112,6 +115,32 @@ if ($LASTEXITCODE) { throw 'WiX compiler failed' }
 # ICE91 only discusses ALLUSERS=1. This package is exclusively per-user.
 & (Join-Path $WixDir 'light.exe') -nologo -sice:ICE91 -spdb -out $msi $obj
 if ($LASTEXITCODE) { throw 'WiX linker failed' }
-$hash = (Get-FileHash -LiteralPath $msi).Hash.ToLowerInvariant()
-Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii -Value ($hash+'  '+[IO.Path]::GetFileName($msi))
-Write-Output "$msi $hash"
+# The portable package shares the MSI manifest, except the historical v1 files.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = Join-Path $out "MOS-Studio-$version-win.zip"
+$items = @('README.md', 'data\README.md')
+foreach ($key in 'INSTALLDIR','ExamplesDir','DataDir','DocsDir') { $items += $groups[$key] }
+foreach ($shot in 'depth','iv','memory','record') { $items += "docs\figures\v33\$shot.png" }
+$tmp = "$zip.$([guid]::NewGuid()).tmp"
+$archive = [IO.Compression.ZipFile]::Open($tmp, 'Create')
+try {
+    foreach ($rel in $items) {
+        $entry = $archive.CreateEntry($rel.Replace('\','/'))
+        $entry.LastWriteTime = [DateTimeOffset]::new(2000,1,1,0,0,0,[TimeSpan]::Zero)
+        $stream = $entry.Open()
+        try {
+            $source = [IO.File]::OpenRead((Join-Path $root $rel))
+            try { $source.CopyTo($stream) } finally { $source.Dispose() }
+        } finally {
+            $stream.Dispose()
+        }
+    }
+} finally {
+    $archive.Dispose()
+}
+Move-Item -LiteralPath $tmp -Destination $zip -Force
+$lines = foreach ($artifact in $msi,$zip) {
+    (Get-FileHash -LiteralPath $artifact).Hash.ToLowerInvariant()+'  '+[IO.Path]::GetFileName($artifact)
+}
+Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii -Value $lines
+Write-Output $lines

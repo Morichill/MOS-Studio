@@ -183,26 +183,31 @@ function diffraction(g,order,distance,k,similarity=false){
 }
 
 // Exact harmonic two-port of one uniform slab, de-embedded to its centre.
-function slab(background,k0,d,re,im){
+function slab(background,k0,d,re,im,out=[]){
  const magnitude=Math.hypot(re,im);
  const nr0=Math.sqrt((magnitude+re)/2),ni0=Math.sqrt((magnitude-re)/2);
  const nr=re>=0?nr0:im/(2*ni0),ni=re<0?ni0:nr0?im/(2*nr0):0;
- const div=(a,b,c,d)=>[(a*c+b*d)/(c*c+d*d),(b*c-a*d)/(c*c+d*d)];
- const prod=(a,b,c,d)=>[a*c-b*d,a*d+b*c];
+ const a0=k0*background*d,c0=Math.cos(a0),s0=-Math.sin(a0);
  if(!magnitude){
-   const angle=k0*background*d,v=div(2,angle,2,-angle);
-   const C=Math.cos(angle),S=-Math.sin(angle);
-   return [C,S,...prod(v[0],v[1],C,S)];
+   const norm=4+a0*a0,x=(4-a0*a0)/norm,y=4*a0/norm;
+   out[0]=c0;out[1]=s0;out[2]=x*c0-y*s0;out[3]=x*s0+y*c0;
+   return out;
  }
- const [rr,ri]=div(background-nr,-ni,background+nr,ni);
+ // Inline the complex products so the material step can reuse two
+ // four-element buffers across all cells without temporary arrays.
+ const p=background+nr,m=background-nr,rNorm=p*p+ni*ni;
+ const rr=(m*p-ni*ni)/rNorm,ri=(-ni*p-m*ni)/rNorm;
  const phase=k0*d*nr,atten=Math.exp(-k0*d*ni);
  const pr=atten*Math.cos(phase),pi=atten*Math.sin(phase);
- const [r2r,r2i]=prod(rr,ri,rr,ri),[p2r,p2i]=prod(pr,pi,pr,pi);
- const [dr,di]=prod(r2r,r2i,p2r,p2i);
- const [ar,ai]=prod(1-r2r,-r2i,pr,pi),[br,bi]=prod(rr,ri,1-p2r,-p2i);
- const [tr,ti]=div(ar,ai,1-dr,-di),[xr,xi]=div(br,bi,1-dr,-di);
- const a0=k0*background*d,c0=Math.cos(a0),s0=-Math.sin(a0);
- return [...prod(tr+xr,ti+xi,c0,s0),...prod(tr-xr,ti-xi,c0,s0)];
+ const r2r=rr*rr-ri*ri,r2i=2*rr*ri,p2r=pr*pr-pi*pi,p2i=2*pr*pi;
+ const dr=1-(r2r*p2r-r2i*p2i),di=-(r2r*p2i+r2i*p2r),norm=dr*dr+di*di;
+ const ar=(1-r2r)*pr+r2i*pi,ai=(1-r2r)*pi-r2i*pr;
+ const br=rr*(1-p2r)+ri*p2i,bi=-rr*p2i+ri*(1-p2r);
+ const tr=(ar*dr+ai*di)/norm,ti=(ai*dr-ar*di)/norm;
+ const xr=(br*dr+bi*di)/norm,xi=(bi*dr-br*di)/norm;
+ out[0]=(tr+xr)*c0-(ti+xi)*s0;out[1]=(tr+xr)*s0+(ti+xi)*c0;
+ out[2]=(tr-xr)*c0-(ti-xi)*s0;out[3]=(tr-xr)*s0+(ti-xi)*c0;
+ return out;
 }
 
 function clock(p,b,g,time){
@@ -233,10 +238,13 @@ function clock(p,b,g,time){
 
 // The compact outer-ring operator (I + L W)^-1 L cancels the leading
 // radial difference error. W vanishes in the central rings.
-function correctedDiffraction(g,order,distance,k,imaginary=0,compact=true){
+function correctedDiffraction(g,order,distance,k,imaginary=0,compact=true,wideAngle=false){
  const n=g.nr,{lo,diag}=radialStencil(g,order,1),step=distance/(4*k),weight=vec(n);
  const {innerRings,outerPitch_um}=g.fullRadial;
  if(compact)weight.fill((outerPitch_um*1e-6)**2/12,innerRings);
+ // sqrt(1+s)-1 ≈ (s/2)/(1+s/4), s = L/k². Only used on the
+ // uniform diagnostic grid. Keep the historical propagation unchanged.
+ if(wideAngle)for(let j=0;j<n;j++)weight[j]+=1/(4*k*k);
  // A complex substep adds the real part of -i (1 + i b) step L to the left side.
  const realShift=step*imaginary;
  if(realShift)for(let j=0;j<n;j++)weight[j]+=realShift;
@@ -285,10 +293,10 @@ function correctedDiffraction(g,order,distance,k,imaginary=0,compact=true){
 
 // exp(iH) ≈ (1+iH/2-H²/12)/(1-iH/2-H²/12). The two Cayley
 // factors are complex conjugate steps; only their product is unitary.
-function padeDiffraction(g,order,distance,k,compact){
+function padeDiffraction(g,order,distance,k,compact,wideAngle=false){
  const phase=Math.sign(distance)/Math.sqrt(3);
- const shrink=correctedDiffraction(g,order,distance/2,k,-phase,compact);
- const expand=correctedDiffraction(g,order,distance/2,k,phase,compact);
+ const shrink=correctedDiffraction(g,order,distance/2,k,-phase,compact,wideAngle);
+ const expand=correctedDiffraction(g,order,distance/2,k,phase,compact,wideAngle);
  return (re,im,offset)=>{
    shrink(re,im,offset);
    expand(re,im,offset);
@@ -359,6 +367,7 @@ function make(p,b,g,time){
  const wave={edgeFraction:0,maxPhaseStep:0,peakTransmission:0}, info={ticks:0,iteration:0,radial:0};
  let index=0,live=0,returnA=0,returnB=0,plasmaAbs=0,liquidAbs=0,crossTPA=0,impactPairs=0;
 
+ const transfer=vec(4),probeTransfer=vec(4);
  function medium(density,liquid){
    for(let i=0;i<nz;i++){
      const z=first+i,d=g.dz[z],weight=k0*d/b.n;
@@ -373,9 +382,9 @@ function make(p,b,g,time){
        alpha[local]=b.n*b.alpha/k0;
        twoLoss[local]=b.n*b.beta*(1-f)*I/k0;
        const im=drudeLoss[local]+liquidLoss[local]+alpha[local]+twoLoss[local]+b.n*p.parasitic*100/k0;
-       const actual=slab(b.n,k0,d,real,im);
+       const actual=slab(b.n,k0,d,real,im,transfer);
        const delta=Math.max(im,1e-5);
-       const probe=delta===im?actual:slab(b.n,k0,d,real,delta);
+       const probe=delta===im?actual:slab(b.n,k0,d,real,delta,probeTransfer);
        plusR[local]=actual[0];plusI[local]=actual[1];minusR[local]=actual[2];minusI[local]=actual[3];
        lostPlus[local]=Math.max(0,1-actual[0]**2-actual[1]**2);
        lostMinus[local]=Math.max(0,1-actual[2]**2-actual[3]**2);
@@ -616,6 +625,6 @@ function refine(p,pilot){
  }
  return marks;
 }
-root.CausalPump={refine,layout,fullRings,guardQueue,clock,pupilPhase,pulseBandwidth,chirpPhase,launch,surfaceLaunch,diffraction,radialLink,slab,make};
+root.CausalPump={refine,layout,fullRings,guardQueue,clock,pupilPhase,pulseBandwidth,chirpPhase,launch,surfaceLaunch,diffraction,padeDiffraction,radialLink,slab,make};
 if(typeof module!=="undefined")module.exports=root.CausalPump;
 })(globalThis);

@@ -1,6 +1,6 @@
 {
   "name": "mos-studio",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "private": true,
   "description": "Offline numerical experiments on laser response of silicon nMOS, HEMT and IGBT devices",
   "license": "UNLICENSED",
@@ -8,7 +8,11 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node tools/build.cjs",
+    "build": "node tools/build.cjs && node tools/bundle-console.cjs",
+    "build:desktop": "powershell.exe -NoProfile -File desktop/build.ps1",
+    "study:field": "node tools/march.cjs && node tools/march.cjs --collect",
+    "study:sites": "node tools/overlap33.cjs && node tools/memory33.cjs",
+    "test:native": "powershell.exe -NoProfile -File tests/native.ps1",
     "test": "node --test tests/*.test.cjs",
     "test:ui": "node tests/ui.cjs && node tests/revision-ui.cjs && node tests/mos-ui.cjs && node tests/pair-ui.cjs && node tests/front-ui.cjs && node tests/kinetic-ui.cjs && node tests/grid-ui.cjs && node tests/causal-ui.cjs && node tests/prefocus-ui.cjs && node tests/fullpump-ui.cjs && node tests/radiation-ui.cjs",
     "study:strong": "node tools/study32-linear.cjs && node tools/study32.cjs",
@@ -24,7 +28,8 @@
     "study:kinetic": "node tools/study25.cjs",
     "study:front": "node tools/study24.cjs",
     "study:pair": "node tools/study23.cjs",
-    "docs": "node tools/paper.cjs && node tools/tutorial.cjs && node tools/print.cjs",
+    "docs": "node tools/paper.cjs && node tools/tutorial.cjs && python tools/report33.py --merge",
+    "docs:browser": "node tools/paper.cjs && node tools/tutorial.cjs && node tools/print.cjs",
     "msi": "powershell.exe -NoProfile -File installer/build.ps1",
     "test:msi": "powershell.exe -NoProfile -File tests/installer.ps1"
   },

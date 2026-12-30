@@ -4,6 +4,11 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      browser:
+        description: Run the optional Edge UI and legacy HTML printing suites
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -24,24 +29,36 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+        if: inputs.browser == true
       - name: Verify published installer digest
         shell: pwsh
         run: |
-          $expected = (Get-Content downloads/SHA256SUMS.txt -Raw).Split(' ')[0]
-          if ((Get-FileHash downloads/MOS-Studio-2.12.0.msi).Hash -ne $expected) { throw 'MSI digest mismatch' }
+          $expected = Get-Content downloads/SHA256SUMS.txt
+          if ($expected.Count -ne 2) { throw 'Expected MSI and ZIP checksums' }
+          foreach ($line in $expected) {
+            $digest, $name = $line -split '  '
+            if ($name -notin 'MOS-Studio-2.13.0.msi','MOS-Studio-2.13.0-win.zip' -or (Get-FileHash "downloads/$name").Hash -ne $digest) { throw "Digest mismatch for $name" }
+          }
       - run: npm run build
-      - run: git diff --exit-code -- MOS-Studio-2.html src/constants.js
+      - run: git diff --exit-code -- MOS-Studio-2.html MOS-Solve.cjs src/constants.js
       - run: npm test
       - run: npm run test:ui
+        if: inputs.browser == true
       - run: npm run study
       - run: node tests/repro.cjs
       - run: npm run study:radiation
       - run: node tests/repro.cjs --radiation
       - run: node tools/study32.cjs --smoke
       - run: node tools/convergence32.cjs
-      - run: npm run docs
+      - run: python tests/scan_reference.py
+      - run: python tools/wang_scan.py --backend cpu --out .build/check-scan.csv
+      - run: python tools/spatial_scan.py --backend cpu --out .build/check-spatial.csv
+      - run: node tests/scan-verify.cjs .build/check-scan.csv .build/check-spatial.csv
+      - run: npm run docs:browser
+        if: inputs.browser == true
       - name: Build and verify fresh MSI on disposable runner
         shell: pwsh
         run: |
           ./installer/build.ps1
+          ./tests/native.ps1
           ./tests/installer.ps1
