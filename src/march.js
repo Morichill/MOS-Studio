@@ -6,6 +6,7 @@
 const L=require("./physics.js"),C=globalThis.CausalPump,Front=globalThis.SiFront;
 const {localize}=require("./localization.js");
 const screening=require("./screening.js");
+const bands=require("./bands.js");
 const {vec,pi,q,c,e0}=L;
 const defaults={end:380,outer:100,dr:.18,dz:.8,nt:24,tail:15000,
   A:140,B:400,delay:20,fs:200,ps:11,impact:0,vector:true,wide:true,mode:"surface",
@@ -14,13 +15,14 @@ function options(o={}){
  const x={...defaults,...o};
  for(const [key,value] of Object.entries(x)){
    if(key==="plasma"){x.plasma=screening.settings(value);continue}
+   if(key==="bands"){x.bands=bands.settings(value);continue}
    // Optional density-decay control, in cm³/s. Keep historical runs on
    // the preset value so that their metadata remain reproducible.
    if(key==="gammaPair"&&Number.isFinite(value)&&value>=0&&value<=1e-5)continue;
    if(!Object.hasOwn(defaults,key)||typeof value!==typeof defaults[key]||
      (typeof value==="number"&&!Number.isFinite(value)))throw Error("Invalid option "+key);
  }
- if(x.end<310||x.end>550||x.dr<.09||x.dr>.4||x.outer<85||x.outer>160||
+ if((x.bands&&x.impact)||x.end<310||x.end>550||x.dr<.09||x.dr>.4||x.outer<85||x.outer>160||
     x.dz<.1||x.dz>2||x.nt<6||x.nt>256||!Number.isInteger(x.nt)||x.tail<0||x.tail>50000||
     x.impact<0||x.impact>1||x.A<0||x.B<0||x.A+x.B>2000||!(x.A+x.B)||
     x.fs<150||x.fs>500||x.ps<1||x.ps>25||Math.abs(x.delay)>50||
@@ -82,7 +84,7 @@ function clock(o){
  }
  return {ts,last,A:pulse(0,width,o.A),B:pulse(o.delay,o.ps,o.B)};
 }
-function optical(o,p,b,g,probe,fluence){
+function optical(o,p,b,g,probe,fluence,law=o.bands?bands.make(o.bands,p.gammaPair):null){
  const plasmaLaw=o.plasma?screening.make(o.plasma,p.lambda*1e-9):null;
  const k0=2*pi/(p.lambda*1e-9),k=k0*b.n,w=k0*c,collision=3e14;
  const de=q*q/(e0*.18*9.1093837e-31*(w*w+collision*collision));
@@ -140,7 +142,7 @@ function optical(o,p,b,g,probe,fluence){
          const plasma=(chi?chi[0]:de*mid)*solid;
          real=b.n*b.n-plasma+f*(7.1**2-7.2**2-b.n**2)+2*b.n*n2*mean;
          drude=chi?chi[1]*solid:plasma*collision/w;
-         two=b.n*beta*solid*mean/k0;
+         two=b.n*beta*solid*mean/k0*(law?law.beta(mid):1);
          im=drude+two+f*2*7.1*7.2;
          const mod=Math.sqrt(real*real+im*im);
          const ni=real>=0?im/Math.sqrt(2*(mod+real)):Math.sqrt((mod-real)/2);
@@ -149,12 +151,12 @@ function optical(o,p,b,g,probe,fluence){
          cost=intensity*loss*dt/d;
          impact=im?cost*o.impact*(drude/im)*Math.max(0,1-mid/5e28)/(1.5*Eg):0;
          born=im?cost*(two/im)/(2*b.photon)+impact:0;
-         const next=globalThis.PulsePair.decay(nc,born*.5,dt*.5,p.gammaPair*1e-6);
+         const next=law?law.decay(nc,.5*born,.5*dt):globalThis.PulsePair.decay(nc,born*.5,dt*.5,p.gammaPair*1e-6);
          const avg=opticalDepth?intensity*(loss/opticalDepth):intensity;
          const updated=plasmaLaw?.lookup(next);
          const error=updated?Math.abs(updated[0]*solid-plasma)+Math.abs(updated[1]*solid-drude):de*Math.abs(next-mid);
          residual=k0*d*(error/(2*b.n)+
-           (n2+beta/k0)*Math.abs(avg-mean));
+           (n2+beta/k0)*Math.abs(avg-mean))+(law?d*Math.abs(b.n*beta*solid*avg*law.beta(next)-k0*two):0);
          if(residual<1e-7)break;
          mid=next;mean=avg;
        }
@@ -182,7 +184,7 @@ function optical(o,p,b,g,probe,fluence){
  }
  if(o.bidirectional){
    const coupled=require("./return-wave.js").make({o,p,b,g,input,modes,links,damping,predict,
-     ports:{...ports},de,collisionRatio:collision/w,n2,fluence,plasmaLaw});
+     ports:{...ports},de,collisionRatio:collision/w,n2,fluence,plasmaLaw,law});
    if(o.selfConsistent)return coupled;
    const finish=coupled.finish;
    coupled.finish=()=>{
@@ -210,7 +212,9 @@ function solve(input,progress,probe){
    if(!o.selfConsistent)throw Error("Mean intensity requires the coupled solver");
    probe.integrated=vec(k);
  }
- const wave=optical(o,p,b,g,capture,probe?.integrated),ports=wave.ports;
+ const law=o.bands?bands.make(o.bands,p.gammaPair):null;
+ const reservoir=law?bands.reservoir(law,g):null;
+ const wave=optical(o,p,b,g,capture,probe?.integrated,law),ports=wave.ports;
  const heat=vec(k),hot=vec(k),n=vec(k),tMax=vec(k),absorbed=vec(k);
  const carrier=L.operator(g,false,p),thermal=Front.thermal(p,g,L.operator(g,true,p));
  const bath=globalThis.Kinetics.bath(p,g,thermal),Eg=b.m.gap*q;
@@ -222,7 +226,10 @@ function solve(input,progress,probe){
    dN.fill(0);dU.fill(0);
    if(s<=last&&(A[s]+B[s]>0||o.bidirectional))
      wave.pass(A[s]+B[s],dt,n,thermal.liquid,dN,dU,A[s],B[s],.5*(ts[s]+ts[s-1]));
-   for(let a=0;a<k;a++){
+   if(reservoir){
+     reservoir.react(n,hot,thermal.H,bath.source,dN,dU,dt,tau);
+     for(let a=0;a<k;a++)absorbed[a]+=dU[a];
+   }else for(let a=0;a<k;a++){
      const next=globalThis.PulsePair.decay(n[a],dN[a],dt,p.gammaPair*1e-6);
      const recombined=n[a]+dN[a]-next;
      loss+=recombined*volume[a];
@@ -231,12 +238,13 @@ function solve(input,progress,probe){
      absorbed[a]+=dU[a];n[a]=next;
    }
    L.transport(n,g,carrier,dt,tmp);
+   reservoir?.mix(n,thermal.H,carrier,dt,tmp);
    if(capture&&o.B===0&&Math.abs(ts[s]-2*p.width)<1e-10)capture.density=n.slice();
    bath.exchange(hot,n,dt,Math.exp(-dt/tau),-Math.expm1(-dt/tau)*tau/dt,tau);
    thermal.advance(dt,heat,ts[s]);
    bath.advance(dt,heat);
    if(observe)observe({g,p,b,s,dt,time:ts[s],last,light:s<=last,n,hot,H:thermal.H,
-     dN,dU,absorbed,heat,volume,Eg,powerA:A[s],powerB:B[s]});
+     dN,dU,absorbed,heat,volume,Eg,pairEnergy:reservoir?.pair,powerA:A[s],powerB:B[s]});
    for(let a=0;a<k;a++){
      nMax=Math.max(nMax,n[a]);
      if(heat[a]>tMax[a])tMax[a]=heat[a];
@@ -247,9 +255,14 @@ function solve(input,progress,probe){
  let stored=0,left=0;
  for(let a=0;a<k;a++){
    left+=n[a]*volume[a];
-   stored+=(thermal.H[a]+hot[a]+n[a]*Eg)*volume[a];
+   stored+=(thermal.H[a]+hot[a]+(reservoir?reservoir.pair[a]:n[a]*Eg))*volume[a];
  }
  wave.finish?.();
+ const ledger=reservoir?.totals();
+ if(ledger){
+   ports.induced=ledger.impactPairs;ports.born+=ports.induced;loss=ledger.lostPairs;
+   Object.assign(ledger,{bornPairs:ports.born,remainingPairs:left});
+ }
  const balance=Math.max(Math.abs(ports.entered-ports.radial-ports.out-ports.absorbed-
     (ports.stored??0)-(ports.reflected??0))/ports.entered,
     Math.abs(ports.absorbed-stored)/ports.absorbed,Math.abs(ports.born-left-loss)/ports.born,motion.phaseError);
@@ -267,7 +280,7 @@ function solve(input,progress,probe){
  const roi=common.reduce((a,b)=>a.T_K>b.T_K?a:b);
  const H=Math.max(...profile.map(r=>r.H_J_cm3));
  if(!(balance<1e-6&&H>0&&Number.isFinite(peak+H+ports.residual)))throw Error("Invalid march result "+balance);
- return {summary:{...o,nz,nr,steps:ts.length-1,entered_nJ:ports.entered*1e9,absorbed_nJ:ports.absorbed*1e9,
+ return {summary:{...o,...ledger,nz,nr,steps:ts.length-1,entered_nJ:ports.entered*1e9,absorbed_nJ:ports.absorbed*1e9,
    transmitted_nJ:ports.out*1e9,radial_nJ:ports.radial*1e9,TPA_nJ:ports.tpa*1e9,
    reflected_pJ:ports.reflected==null?null:ports.reflected*1e12,stored_pJ:ports.stored==null?null:ports.stored*1e12,
    iterations:ports.maxIter??null,defect:ports.maxDefect??null,

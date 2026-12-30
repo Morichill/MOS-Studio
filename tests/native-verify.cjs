@@ -92,4 +92,30 @@ for(const [i,v] of gate.entries()){
  checkModel(v.dynamic_1e18_cm3,e.find(r=>r.name==="site"+v.delay_ps).point_cm3/1e18);
  checkModel(v.wang_1e18_cm3,rows.find(r=>r.name==="site"+v.delay_ps).point_cm3/1e18);
 }
-console.log("Native outputs verified: 13 views, optics, camera, field, defect kinetics, scatter fit, currents and CLI import.");
+const coefficients=read("bands36",301),bands=exported("bands"),time=exported("lifetime");
+assert.equal(bands.length,301);assert.equal(time.length,301);
+for(const [i,v] of coefficients.entries()){
+ checkModel(bands[i].log10_N_cm3,Math.log10(v.density_cm3));
+ checkModel(bands[i].betaRatio,v.betaRatio);checkModel(bands[i].unblocked,v.unblocked);
+ checkModel(time[i].lg_tau_ps,Math.log10(v.tau_ps));checkModel(time[i].lg_wang_ps,Math.log10(v.wang_ps));
+}
+const heating=exported("heating"),depth36=read("layers36").filter(v=>v.name==="positive"&&v.z_um>=260&&v.z_um<=340);
+assert.equal(heating.length,depth36.length);
+for(const [i,v] of heating.entries()){
+ checkModel(v.z_um,depth36[i].z_um);checkModel(v.H_full_J_cm3,depth36[i].H_J_cm3);
+ checkModel(v.H_old_J_cm3,calc[i].H_J_cm3);
+}
+const delay=exported("suppression"),series=read("runs36",29);
+assert.equal(delay.length,11);
+for(const [i,v] of delay.entries()){
+ assert.equal(+v.delay_ps,2*i-10);
+ checkModel(v.full_pct,100*series.find(r=>r.name==="site"+v.delay_ps).hRatio);
+ checkModel(v.old_pct,100*e.find(r=>r.name==="site"+v.delay_ps).hRatio);
+}
+const decay=exported("s4"),refS4=read("s4curve36",18);
+assert.equal(decay.length,18);
+for(const [i,v] of decay.entries()){
+ checkModel(v.time_ps,refS4[i].time_ps);checkModel(v.wang_1e18,refS4[i].wang);
+ checkModel(v.observed_1e18,refS4[i].observed18);
+}
+console.log("Native outputs verified: 18 views, S4-1 decay, band kinetics, optics, camera, field, defects, scatter fit, currents and CLI import.");

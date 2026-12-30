@@ -16,8 +16,8 @@ function lowerBound(v){
  if(chi>=4*3.4757**2/3)throw Error("Plasma outside chord bound");
  return Math.exp(-v.column_cm2*S.upperAlpha(v.nPeak_cm3*1e6)/v.nPeak_cm3);
 }
-function reduce(name,{summary:s,trace,profile,snapshots,nonthermal:t,detail:u}){
- const options=M.options(X.runs[name]);
+function reduce(name,{summary:s,trace,profile,snapshots,nonthermal:t,detail:u},input=X.runs[name]){
+ const options=M.options(input);
  for(const [k,v] of Object.entries(options))assert.deepEqual(s[k],v);
  const seed=s.B===0;
  if(profile.length!==s.nz||trace.length!==s.steps||snapshots.length!==(seed?4*s.nz:0)||

@@ -3,16 +3,16 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$pkg = Join-Path $root 'downloads\MOS-Studio-2.15.0.msi'
+$pkg = Join-Path $root 'downloads\MOS-Studio-2.16.0.msi'
 $sum = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt') -Raw).Split(' ')[0]
 if ((Get-FileHash $pkg).Hash -ne $sum) { throw 'MSI digest mismatch' }
-$zip = Join-Path $root 'downloads\MOS-Studio-2.15.0-win.zip'
+$zip = Join-Path $root 'downloads\MOS-Studio-2.16.0-win.zip'
 $zipHash = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt'))[1].Split(' ')[0]
 if ((Get-FileHash $zip).Hash -ne $zipHash) { throw 'ZIP digest mismatch' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $portable = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
-    foreach ($path in 'MOS-Studio.exe','MOS-Solve.cjs','docs/Wang-2.15.pdf','data/march33.csv','examples/field33.json','data/exposure34.csv','data/wang34-observations.csv','examples/train34.json','docs/figures/v34/train.png','docs/figures/v35/camera.png','data/dense35.csv','examples/plasma35.json') {
+    foreach ($path in 'MOS-Studio.exe','MOS-Solve.cjs','docs/Wang-2.16.pdf','data/march33.csv','examples/field33.json','data/exposure34.csv','data/wang34-observations.csv','examples/train34.json','docs/figures/v34/train.png','docs/figures/v36/bands.png','data/runs36.csv','examples/bands36.json','docs/figures/v35/camera.png','data/dense35.csv','examples/plasma35.json') {
         if (!$portable.GetEntry($path)) { throw "Missing $path in portable ZIP" }
     }
     foreach ($entry in $portable.Entries) {
@@ -40,9 +40,9 @@ function Invoke-StudioMsi([string]$Action) {
 New-Item -ItemType Directory -Force -Path (Join-Path $root '.build') | Out-Null
 Invoke-StudioMsi 'i'
 try {
-    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.15.0') { throw 'Wrong version' }
+    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.16.0') { throw 'Wrong version' }
     $shell = New-Object -ComObject WScript.Shell
-    $links = @{'MOS Studio'='MOS-Studio.exe';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf';'MOS Studio - Wang'='docs\Wang-2.15.pdf'}
+    $links = @{'MOS Studio'='MOS-Studio.exe';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf';'MOS Studio - Wang'='docs\Wang-2.16.pdf'}
     foreach ($entry in $links.GetEnumerator()) {
         $path = Join-Path $menu ($entry.Key+'.lnk')
         if (!(Test-Path -LiteralPath $path) -or $shell.CreateShortcut($path).TargetPath -ne (Join-Path $dir $entry.Value)) { throw "Bad shortcut: $path" }
@@ -54,7 +54,7 @@ try {
         $series = Get-Content -Raw -Encoding UTF8 (Join-Path $root $manifest) | ConvertFrom-Json
         foreach ($name in $series.PSObject.Properties.Name) { $required += "data\$name.csv" }
     }
-    $required += @('MOS-Solve.cjs','data\dense35.csv','data\image35.csv','data\optics35.csv','data\criteria35.csv','data\probe35.csv','examples\dense35.json','examples\plasma35.json','data\exposure34.csv','data\history34.csv','data\probe34.csv','data\layers34.csv','data\nano34.csv','examples\train34.json','data\march33.csv','data\march33-axis.csv','data\sites33.csv','data\record33-range.csv','examples\field33.json','examples\record33.json')
+    $required += @('MOS-Solve.cjs','data\runs36.csv','data\image36.csv','data\bands36.csv','data\criteria36.csv','data\probe36.csv','examples\field36.json','examples\bands36.json','data\dense35.csv','data\image35.csv','data\optics35.csv','data\criteria35.csv','data\probe35.csv','examples\dense35.json','examples\plasma35.json','data\exposure34.csv','data\history34.csv','data\probe34.csv','data\layers34.csv','data\nano34.csv','examples\train34.json','data\march33.csv','data\march33-axis.csv','data\sites33.csv','data\record33-range.csv','examples\field33.json','examples\record33.json')
     foreach ($rel in $required) {
         if (!(Test-Path -LiteralPath (Join-Path $dir $rel) -PathType Leaf)) { throw "Missing file: $rel" }
     }

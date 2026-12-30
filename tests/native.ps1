@@ -14,7 +14,7 @@ Copy-Item -LiteralPath (Join-Path $sample "view.csv") -Destination $ReportDir -F
 $exe=Join-Path $root 'MOS-Studio.exe'
 & $exe --verify $ReportDir | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Desktop verification failed with $LASTEXITCODE" }
-foreach ($view in 'record','memory','depth','iv','train','layer','scatter','delays','optics','screen','camera','pulse','gate') {
+foreach ($view in 'record','memory','depth','iv','train','layer','scatter','delays','optics','screen','camera','pulse','gate','bands','lifetime','heating','suppression','s4') {
     $file=Get-Item (Join-Path $ReportDir "$view.png")
     if ($file.Length -lt 25000) {throw "Blank image for $view"}
 }

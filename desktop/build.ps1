@@ -20,5 +20,10 @@ $optics = Join-Path $Tables 'optics35.csv'
 $lines = Join-Path $Tables 'line35.csv'
 $dense = Join-Path $Tables 'dense35.csv'
 $newLayers = Join-Path $Tables 'layers35.csv'
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll $source $extra $plasma
+$bands = Join-Path $Tables 'bands36.csv'
+$bandRuns = Join-Path $Tables 'runs36.csv'
+$bandDepth = Join-Path $Tables 'layers36.csv'
+$curve = Join-Path $Tables 's4curve36.csv'
+$scores = Join-Path $Tables 's4fit36.csv'
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" "/resource:$bands,bands36" "/resource:$curve,s4curve" "/resource:$scores,s4fit" "/resource:$bandRuns,runs36" "/resource:$bandDepth,depth36" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll $source $extra $plasma
 if ($LASTEXITCODE) {throw "Windows application build failed"}

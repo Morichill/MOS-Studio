@@ -36,7 +36,7 @@ function probe(g,n,time,material){
  return rows;
 }
 function calculate(input,progress){
- const o=options(input),track=I.tracker(),trace=[],snapshots=[],sample=o.B===0;
+ const o=options(input),track=I.tracker(),trace=[],snapshots=[],sample=o.B===0,planes=[];
  const laws=sample?[S.make({mode:"wang"}),S.make(dynamic)]:[];
  let prior,peak=0,where=0,timeN=0,atH=0,hPeak=0,energy=0,core=0,focal=0,stored=0;
  function observe(step){
@@ -55,6 +55,8 @@ function calculate(input,progress){
        if(t0<target-1e-9&&time>=target-1e-9){
          const fraction=(target-t0)/(dt*1e12);
          const at=Float64Array.from(n,(v,a)=>prior[a]+fraction*(v-prior[a]));
+         if(o.bands)planes.push({time:target,z:Array.from(g.z,x=>x*1e6),
+            R:Array.from(g.R,x=>x*1e6),n:Array.from(at,x=>x*1e-6)});
          for(const [j,law] of laws.entries())for(const row of probe(g,at,target,law))
            snapshots.push({probe:j?"dynamic":"wang",...row});
        }
@@ -67,7 +69,7 @@ function calculate(input,progress){
      energy=core=focal=stored=0;
      for(let a=0;a<g.k;a++){
        const du=absorbed[a]*g.volume[a]*1e9;
-       energy+=du;stored+=(hot[a]+n[a]*Eg+H[a])*g.volume[a]*1e9;
+       energy+=du;stored+=(hot[a]+(step.pairEnergy?.[a]??n[a]*Eg)+H[a])*g.volume[a]*1e9;
        if(g.radius[a%g.nr]<1e-6){core+=du;if(Math.abs(g.z[(a/g.nr)|0]-300e-6)<5e-6)focal+=du}
      }
    }
@@ -77,18 +79,18 @@ function calculate(input,progress){
  if(Math.abs(energy/v.absorbed_nJ-1)>1e-6||Math.abs(stored/energy-1)>1e-6||
     !(v.defect<1e-6&&v.balance<1e-6&&v.residual<1e-6)||trace.length!==v.steps||
     (sample&&snapshots.length!==4*v.nz))throw Error("Invalid dense plasma run");
- return {summary:v,profile,trace,snapshots,nonthermal:track.result(),
+ return {summary:v,profile,trace,snapshots,nonthermal:track.result(),...(planes.length?{planes}:{}),
    detail:{dose_J_cm3:maxDose,H_J_cm3:hPeak*1e-6,energy_nJ:energy,stored_nJ:stored,core_nJ:core,
    focal_nJ:focal,zN_um:profile[(where/v.nr)|0].z_um,timeN_ps:timeN,hotCell:atH,peakCell:where}};
 }
-function execute(name){
+function execute(name,{runs,dir}){
  const start=Date.now(),file=path.join(dir,name);
  const data=calculate(runs[name],(s,t)=>fs.writeFileSync(file+".log",[s,t,Date.now()-start].join(" ")));
  fs.writeFileSync(file+".tmp",JSON.stringify(data));
  fs.renameSync(file+".tmp",file+".json");
  console.log(name,data.summary.Tmax_K,data.summary.nMax_cm3,data.detail.focal_nJ,(Date.now()-start)/1000);
 }
-async function batch(args){
+async function batch(args,{runs,dir},filename){
  fs.mkdirSync(dir,{recursive:true});
  const names=args.length?args:Object.keys(runs);
  const jobs=Number(process.env.MOS_JOBS||Math.min(os.availableParallelism(),2));
@@ -99,12 +101,15 @@ async function batch(args){
    while(next<names.length){
      const name=names[next++];
      await new Promise((ok,fail)=>{
-       new Worker(__filename,{workerData:name}).once("error",fail).once("exit",v=>v?fail(Error(name)):ok());
+       new Worker(filename,{workerData:name}).once("error",fail).once("exit",v=>v?fail(Error(name)):ok());
      });
    }
  }
  await Promise.all(Array.from({length:Math.min(names.length,jobs)},worker));
 }
-module.exports={runs,dir,probe,calculate};
-if(!isMainThread&&require.main===module)execute(workerData);
-else if(require.main===module)batch(process.argv.slice(2)).catch(e=>{console.error(e);process.exitCode=1});
+function run(study,filename){
+ if(!isMainThread)execute(workerData,study);
+ else batch(process.argv.slice(2),study,filename).catch(e=>{console.error(e);process.exitCode=1});
+}
+module.exports={runs,dir,probe,calculate,run};
+if(require.main===module)run(module.exports,__filename);

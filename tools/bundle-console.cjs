@@ -4,7 +4,7 @@
 const fs=require("node:fs"),path=require("node:path");
 const root=path.join(__dirname,"..");
 const files=["constants","physics","mos","wave","front","kinetic","causal","prefocus","pair","plasma",
-  "device","localization","experiment","march","return-wave","incubation","screening"].map(f=>"src/"+f+".js");
+  "device","localization","experiment","march","return-wave","incubation","screening","bands"].map(f=>"src/"+f+".js");
 files.push("tools/wang-analysis.cjs","tools/memory33.cjs","tools/console.cjs");
 const read=require("./study-table.cjs");
 const tables=Object.fromEntries(["overlap33-joint","overlap33-joint-700"].map(k=>[k,

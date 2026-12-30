@@ -1,0 +1,12 @@
+{
+  "density_cm3": 100000000000000000000,
+  "narrow": true,
+  "pauli": true,
+  "ionize": true,
+  "recombination": "blend",
+  "crossover_cm3": 10000000000000000000,
+  "auger_cm6": 3.8e-31,
+  "width_eV": 0.15993203627182906,
+  "epsilon": 11.7,
+  "gammaPair": 1.7e-9
+}

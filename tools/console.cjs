@@ -6,6 +6,7 @@ const L=require("../src/physics.js"),X=require("../src/experiment.js");
 const {solve}=require("../src/march.js"),{record}=require("./wang-analysis.cjs");
 const material=require("../src/incubation.js");
 const S=require("../src/screening.js");
+const bands=require("../src/bands.js");
 const read=require("./study-table.cjs");
 function input(file){
  const raw=fs.readFileSync(file,"utf8").replace(/^\uFEFF/,"");
@@ -16,7 +17,9 @@ function input(file){
 function main(args){
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.15 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.16 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs bands examples/bands36.json output/bands",
+     "node MOS-Solve.cjs field examples/field36.json output/pair",
      "node MOS-Solve.cjs plasma examples/plasma35.json output/plasma",
      "node MOS-Solve.cjs field examples/dense35.json output/dense",
      "node MOS-Solve.cjs device examples/mos1550.json output/si",
@@ -29,7 +32,7 @@ function main(args){
    return;
  }
  const [mode,file,out]=args;
- if(!["device","record","memory","field","train","plasma"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
+ if(!["device","record","memory","field","train","plasma","bands"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
@@ -41,6 +44,12 @@ function main(args){
    tables={axial:X.axial(result,p.probeR),signal:result.signal};
    const {transfer,out:output}=globalThis.Device.iv(result);
    Object.assign(tables,{transfer,output});
+ }else if(mode==="bands"){
+   const {density_cm3,gammaPair=1.7e-9,...params}=settings;
+   if(!Number.isFinite(density_cm3))throw Error("Укажите density_cm3");
+   const law=bands.make(params,gammaPair);
+   summary={...law.point(density_cm3*1e6),gammaPair,parameters:law.p};
+   tables={bands:bands.curve(law)};
  }else if(mode==="plasma"){
    const {density_cm3,length_um,...params}=settings;
    const law=S.calculator(params);
@@ -63,6 +72,11 @@ function main(args){
      const law=S.calculator(field.plasma);
      summary.atPeak=S.state(law,r.summary.nMax_cm3);
      tables.optics=S.curve(law);
+   }
+   if(field.bands){
+     const law=bands.make(field.bands,field.gammaPair);
+     summary.bandsAtPeak=law.point(r.summary.nMax_cm3*1e6);
+     tables.bands=bands.curve(law);
    }
    tables.centres=r.profile.map(row=>({z_um:row.z_um,...material.point(row.dose_J_cm3,params)}));
    // A single, numeric, self-contained file for import into the Windows viewer.

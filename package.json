@@ -1,6 +1,6 @@
 {
   "name": "mos-studio",
-  "version": "2.15.0",
+  "version": "2.16.0",
   "private": true,
   "description": "Offline numerical experiments on laser response of silicon nMOS, HEMT and IGBT devices",
   "license": "UNLICENSED",
@@ -12,6 +12,7 @@
     "build:desktop": "powershell.exe -NoProfile -File desktop/build.ps1",
     "study:field": "node tools/march.cjs && node tools/march.cjs --collect",
     "study:incubation": "node tools/exposure34.cjs && node tools/collect34.cjs",
+    "study:bands": "node tools/bands36.cjs && node tools/collect36.cjs",
     "study:plasma": "node tools/coefficients35.cjs && node tools/dense35.cjs && node tools/collect35.cjs && node tools/capture35.cjs && node tools/image35.cjs",
     "study:sites": "node tools/overlap33.cjs && node tools/memory33.cjs",
     "test:native": "powershell.exe -NoProfile -File tests/native.ps1",
@@ -30,7 +31,7 @@
     "study:kinetic": "node tools/study25.cjs",
     "study:front": "node tools/study24.cjs",
     "study:pair": "node tools/study23.cjs",
-    "docs": "node tools/paper.cjs && node tools/tutorial.cjs && python tools/report35.py --merge",
+    "docs": "node tools/paper.cjs && node tools/tutorial.cjs && python tools/report36.py --merge",
     "docs:browser": "node tools/paper.cjs && node tools/tutorial.cjs && node tools/print.cjs",
     "msi": "powershell.exe -NoProfile -File installer/build.ps1",
     "test:msi": "powershell.exe -NoProfile -File tests/installer.ps1"

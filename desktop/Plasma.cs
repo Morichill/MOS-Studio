@@ -13,6 +13,14 @@ using Row=System.Collections.Generic.Dictionary<string,string>;
 
 namespace MosStudio {
 sealed class Plasma:Form {
+    readonly List<Row> bands=Model.Read("bands36"),study=Model.Read("runs36"),depth=Model.Read("depth36");
+    readonly ComboBox comparison=new ComboBox();
+    readonly ComboBox fit=new ComboBox();
+    readonly List<Row> decay=Model.Read("s4curve"),scores=Model.Read("s4fit");
+    readonly string[] fitted={"wang","blend","low","high","auger","fit2","fit3"};
+    readonly string[] variants={"old","noGap","noPauli","noImpact","wang","auger","low","high"};
+    readonly string[] labels={"Версия 2.15","Без сужения щели","Без блокировки Паули","Без ионизации","Закон Wang","Только Оже","Переход при 3·10¹⁸","Переход при 3·10¹⁹"};
+    readonly Label optionTitle;
     readonly List<Row> optical=Model.Read("optics"),lines=Model.Read("line35"),
         runs=Model.Read("dense"),newLayers=Model.Read("denseLayers"),
         oldLayers=Model.Read("layers"),oldRuns=Model.Read("exposure");
@@ -46,11 +54,11 @@ sealed class Plasma:Form {
         c.ValueChanged+=delegate{UpdateCurve();};
     }
     public Plasma(){
-        Text="MOS Studio 2.15   /   Плотная плазма в Si";
+        Text="MOS Studio 2.16   /   Плотная плазма в Si";
         Font=new Font("Segoe UI",10);FormBorderStyle=FormBorderStyle.FixedSingle;
         StartPosition=FormStartPosition.CenterParent;AutoScaleMode=AutoScaleMode.None;
         ClientSize=new Size(1110,678);MaximizeBox=false;BackColor=Color.FromArgb(241,246,247);
-        var banner=TextAt("    Экранирование и оптика плазмы",0,0,1110,62,heading,Color.White);
+        var banner=TextAt("    Оптика и кинетика плазмы в кремнии",0,0,1110,62,heading,Color.White);
         banner.BackColor=ink;
         var export=new Button{Text="Экспорт CSV",ForeColor=Color.White,BackColor=teal,FlatStyle=FlatStyle.Flat};
         export.FlatAppearance.BorderSize=0;export.SetBounds(946,12,140,37);export.Click+=Export;
@@ -62,14 +70,19 @@ sealed class Plasma:Form {
         Input(density,165,16,22,20.0m,.02m);
         TextAt("Толщина слоя, мкм",24,209,189,28,Font,ink);
         Input(length,209,.01m,100,3,.1m);
-        TextAt("Микроскоп и расфокусировка",24,260,307,27,Font,ink);
+        optionTitle=TextAt("Микроскоп и расфокусировка",24,260,307,27,Font,ink);
+        SelectAt(comparison,24,294,306,labels);
+        SelectAt(fit,24,294,306,"Закон Wang","Переход при 10¹⁹ см⁻³","Переход при 3·10¹⁸ см⁻³",
+            "Переход при 3·10¹⁹ см⁻³","Только объёмный Оже","Подбор коэффициента N²","Подбор коэффициента N³");
         SelectAt(pupil,24,294,306,"NA 0,40   ·   в фокусе","NA 0,40   ·   −15 мкм","NA 0,40   ·   −5 мкм",
           "NA 0,40   ·   +5 мкм","NA 0,40   ·   +15 мкм","NA 0,25   ·   в фокусе","NA 0,60   ·   в фокусе");
         caption=TextAt("",24,351,306,29,bold,teal);
         readout=TextAt("",24,383,313,151,Font,ink);
         description=TextAt("",24,542,310,105,small,muted);
         SelectAt(view,359,79,433,"Пропускание слоя","Масса и частота столкновений",
-            "Изображение зонда через 10 и 20 пс","Нагрев при +20 пс","Задержка и накопление центров");
+            "Изображение зонда через 10 и 20 пс","Нагрев при +20 пс · 2.15","Задержка и накопление центров · 2.15",
+            "Сужение щели и блокировка Паули","Время рекомбинации","Нагрев при +20 пс · механизмы","Подавление записи · серия задержек",
+            "Распад при 11 нДж · Wang, рис. S4-1");
         tag=TextAt("",797,75,288,36,bold,teal);tag.TextAlign=ContentAlignment.MiddleRight;
         plot.SetBounds(359,129,726,519);plot.Paint+=PaintCurve;Controls.Add(plot);
         UpdateCurve();
@@ -79,11 +92,90 @@ sealed class Plasma:Form {
         x.Clear();y.Clear();refY.Clear();marker=double.NaN;
         int panel=view.SelectedIndex;
         bool optics=panel<=1;
-        density.Enabled=mode.Enabled=optics;length.Enabled=panel==0;pupil.Enabled=panel==2;
+        density.Enabled=optics||panel==5||panel==6;
+        mode.Enabled=optics;length.Enabled=panel==0;pupil.Enabled=panel==2;
+        comparison.Visible=panel==7;fit.Visible=panel==9;pupil.Visible=panel!=7&&panel!=9;
+        optionTitle.Text=panel==9?"Закон рекомбинации":panel==7?"Сравнить полную модель с вариантом":"Микроскоп и расфокусировка";
         if(optics)Optics(panel==0);
         else if(panel==2)Camera();
-        else Compare(panel==3);
+        else if(panel<=4)Compare(panel==3);
+        else if(panel<=6)Bands(panel==6);
+        else if(panel==9)FitDecay();
+        else Heating(panel==7);
         plot.Invalidate();
+    }
+    void FitDecay(){
+        var key=fitted[fit.SelectedIndex];
+        foreach(var v in decay)Add(Num(v,"time_ps"),Num(v,key),Num(v,"observed18"));
+        var row=scores.First(v=>v["name"]==key);
+        legend1="Расчёт";legend2="Опыт Wang";
+        title="Распад плазмы при 11 нДж";xName="Время после импульса, пс";
+        header="time_ps,"+key+"_1e18,observed_1e18";unit="Плотность пар, 10¹⁸ см⁻³";
+        caption.Text="Сравнение с 17 точками";
+        readout.Text="Ошибка RMS    "+(Num(row,"rmse18")*1e18).ToString("0.00E+0")+" см⁻³"+
+          "\nγ    "+Num(row,"gamma_cm3").ToString("0.00E+0")+" см³/с"+
+          "\nC    "+Num(row,"auger_cm6").ToString("0.00E+0")+" см⁶/с"+
+          "\n\nРасчёт при 780 пс    "+y.Last().ToString("F3")+"\nОпыт при 780 пс    "+refY.Last().ToString("F3");
+        tag.Text="Рис. S4-1   ·   50–780 пс";
+        description.Text="Начало задано по точке 50 пс. Кружки сняты с графика. Модель однородная. Коэффициенты подбора по этой кривой не переносятся в полевые опыты.";
+    }
+    void Bands(bool lifetime){
+        int selected=(int)Math.Round((density.Value-16)*50);
+        marker=16+.02*selected;
+        for(int i=0;i<bands.Count;i++){
+            var v=bands[i];
+            if(lifetime)Add(16+.02*i,Math.Log10(Num(v,"tau_ps")),Math.Log10(Num(v,"wang_ps")));
+            else Add(16+.02*i,Num(v,"betaRatio"),Num(v,"unblocked"));
+        }
+        var row=bands[selected];
+        xName="Десятичный логарифм плотности, N в см⁻³";
+        title=lifetime?"Распад однородной плазмы":"Двухфотонное поглощение";
+        unit=lifetime?"lg τ, время в пс":"Коэффициент относительно β₀";
+        header=lifetime?"log10_N_cm3,lg_tau_ps,lg_wang_ps":"log10_N_cm3,betaRatio,unblocked";
+        legend1=lifetime?"Переход к Оже":"Обе поправки";legend2=lifetime?"Закон Wang":"Только сужение щели";
+        caption.Text="Состояние при lg N = "+marker.ToString("F2");
+        readout.Text="Щель    "+Num(row,"gap_eV").ToString("F3")+" эВ\nСужение    "+(Num(row,"shift_eV")*1000).ToString("F1")+" мэВ"+
+          "\nФактор Паули    "+Num(row,"pauli").ToString("F3")+"\nβ / β₀    "+Num(row,"betaRatio").ToString("F3")+
+          "\nВремя    "+Num(row,"tau_ps").ToString("G4")+" пс\nПо Wang    "+Num(row,"wang_ps").ToString("G4")+" пс";
+        tag.Text=lifetime?"Nₛ = 10¹⁹ см⁻³":"1550 нм   ·   Si";
+        description.Text=lifetime?"Мгновенное время N/R без диффузии. Плотность перехода между законами распада задана как гипотеза.":"Ширина распределения 0,160 эВ. Блокировка учитывает обратные переходы. Усиление света и сужение свыше 0,4 эВ исключены.";
+    }
+    void Heating(bool positive){
+        legend1="Все механизмы";legend2=labels[0];
+        if(positive){
+            int j=comparison.SelectedIndex;
+            string key=variants[j];
+            legend2=labels[j];
+            var chosen=(j==0?newLayers:depth).Where(v=>v["name"]==(j==0?"positive":key)).ToArray();
+            var full=depth.Where(v=>v["name"]=="positive").ToArray();
+            for(int i=0;i<full.Length;i++){
+                double z=Num(full[i],"z_um");
+                if(z>=260&&z<=340)Add(z,Num(full[i],"H_J_cm3"),Num(chosen[i],"H_J_cm3"));
+            }
+            var row=study.First(v=>v["name"]=="positive");
+            title="Нагрев вблизи фокуса";xName="Глубина в кремнии, мкм";
+            header="z_um,H_full_J_cm3,H_"+key+"_J_cm3";unit="Пик энтальпии, Дж/см³";
+            caption.Text="Максимумы в окне графика";
+            readout.Text="Основной пик    "+y.Max().ToString("F2")+" Дж/см³\nГлубина    "+
+              x[y.IndexOf(y.Max())].ToString("F1")+" мкм\nСравнение    "+refY.Max().ToString("F2")+
+              " Дж/см³\nГлубина    "+x[refY.IndexOf(refY.Max())].ToString("F1")+
+              " мкм\nДоля ударных пар    "+Num(row,"impactShare").ToString("P3")+
+              "\nДоля до плавления    "+Num(row,"hRatio").ToString("P2");
+            tag.Text="+20 пс   ·   140 и 400 нДж";
+            description.Text="Профили рассчитаны заранее на одной сетке. Поменяйте вариант сравнения слева. Порог начала плавления кремния около 2981 Дж/см³.";
+        }else{
+            foreach(var r in study.Where(v=>v["name"].StartsWith("site")).OrderBy(v=>Num(v,"delay_ps"))){
+                var previous=runs.First(v=>v["name"]==r["name"]);
+                Add(Num(r,"delay_ps"),100*Num(r,"hRatio"),100*Num(previous,"hRatio"));
+            }
+            title="Проверка пропусков на рис. 3e";xName="Задержка B − A, пс";
+            unit="Доля энтальпии начала плавления, %";header="delay_ps,full_pct,old_pct";
+            caption.Text="Серия из 11 задержек";
+            readout.Text="A = 140 нДж, 200 фс\nB = 700 нДж, 10 пс\n\nМинимум    "+y.Min().ToString("F2")+
+              " %\nМаксимум    "+y.Max().ToString("F2")+" %";
+            tag.Text="Минимум при "+x[y.IndexOf(y.Min())].ToString("+0;-0;0")+" пс";
+            description.Text="Полоса отмечает положения пропусков. Энергия B принята по соседнему опыту. По высоте пика нельзя установить оптическую видимость следа.";
+        }
     }
     void Optics(bool trans){
         var chosen=optical.Where(v=>v["mode"]==laws[mode.SelectedIndex]).ToArray();
@@ -168,8 +260,10 @@ sealed class Plasma:Form {
             if(view.SelectedIndex==2)low=.3;
             Func<double,float> X=v=>70+(float)(616*(v-min)/(max-min));
             Func<double,float> Y=v=>399-(float)(288*(v-low)/(top-low));
-            int ticks=view.SelectedIndex==4?10:view.SelectedIndex==2?7:view.SelectedIndex<=1?6:5;
-            if(view.SelectedIndex==4)g.FillRectangle(range,X(-4),111,X(-2)-X(-4),288);
+            if(view.SelectedIndex==6)low=Math.Floor(Math.Min(y.Min(),refY.Min()));
+            bool delay=view.SelectedIndex==4||view.SelectedIndex==8;
+            int ticks=delay?10:view.SelectedIndex==2?7:view.SelectedIndex<=1||view.SelectedIndex==5||view.SelectedIndex==6?6:5;
+            if(delay)g.FillRectangle(range,X(-4),111,X(-2)-X(-4),288);
             for(int i=0;i<=ticks;i++){
                 double v=min+(max-min)*i/ticks;
                 g.DrawLine(grid,X(v),111,X(v),399);
@@ -185,14 +279,20 @@ sealed class Plasma:Form {
                 g.DrawLine(handle,X(marker),103,X(marker),399);
             }
             other.DashStyle=DashStyle.Dash;
-            g.DrawLines(other,x.Select((v,i)=>new PointF(X(v),Y(refY[i]))).ToArray());
+            if(view.SelectedIndex==9){
+                using(var sample=new SolidBrush(orange))for(int j=0;j<x.Count;j++)
+                    g.FillEllipse(sample,X(x[j])-4,Y(refY[j])-4,8,8);
+            }else g.DrawLines(other,x.Select((v,i)=>new PointF(X(v),Y(refY[i]))).ToArray());
             g.DrawLines(first,x.Select((v,i)=>new PointF(X(v),Y(y[i]))).ToArray());
             if(!double.IsNaN(marker))g.FillEllipse(dot,X(marker)-5,Y(y[x.IndexOf(marker)])-5,10,10);
-            if(view.SelectedIndex==4)for(int j=0;j<x.Count;j++)
+            if(delay)for(int j=0;j<x.Count;j++)
                 g.FillEllipse(dot,X(x[j])-4,Y(y[j])-4,8,8);
             g.DrawString(xName,Font,text,200,441);
             g.DrawLine(first,107,487,144,487);g.DrawString(legend1,Font,text,153,476);
-            g.DrawLine(other,402,487,439,487);g.DrawString(legend2,Font,text,448,476);
+            if(view.SelectedIndex==9){
+                using(var sample=new SolidBrush(orange))g.FillEllipse(sample,417,483,8,8);
+            }else g.DrawLine(other,402,487,439,487);
+            g.DrawString(legend2,Font,text,448,476);
         }
     }
     string Csv(){
@@ -215,13 +315,22 @@ sealed class Plasma:Form {
     }
     public void Verify(string folder){
         ShowInTaskbar=false;Opacity=0;Show();PerformLayout();
-        string[] names={"optics","screen","camera","pulse","gate"};
-        for(int i=0;i<5;i++){
+        string[] names={"optics","screen","camera","pulse","gate","bands","lifetime","heating","suppression","s4"};
+        for(int i=0;i<names.Length;i++){
             view.SelectedIndex=i;Refresh();var name=Path.Combine(folder,names[i]);
             File.WriteAllText(name+".csv",Csv());
             using(var bmp=new Bitmap(Width,Height)){
                 DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));bmp.Save(name+".png",ImageFormat.Png);
             }
+        }
+        for(int j=0;j<fitted.Length;j++){
+            fit.SelectedIndex=j;
+            if(x.Count!=18||y.Last()>=y.First())throw new InvalidDataException("Invalid S4-1 curve");
+        }
+        view.SelectedIndex=7;
+        for(int j=0;j<variants.Length;j++){
+            comparison.SelectedIndex=j;
+            if(x.Count<50||refY.Min()<0)throw new InvalidDataException("Invalid heating profile");
         }
         view.SelectedIndex=0;
         for(int j=0;j<laws.Length;j++){
