@@ -253,8 +253,11 @@ function evaluate(r){
    ...(igbt?{Vce:voltage(p,s,Vg,p.jTest),stored:s.bulk.stored*1e6*p.jTest,tau:s.bulk.tau,tail:s.bulk.turnOff()}: {})});
  r.electrical={before,after,change:after-before,delta:before>1e-15?(after/before-1)*100:null,pre:prop(d.initial),post:prop(d.final),index:peak,
    peak:signal[peak],min:signal[low],filtered:signal[filteredIndex],integral:integral*(igbt?.001:1),qUnit:igbt?"нКл/см²":"фКл"};
+ // Both IGBT solvers enumerate each drift cell once, in physical x order.
+ const baseIndex=igbt?new Int32Array(g.nz).fill(-1):null;
+ if(igbt)d.final.bulk.indices.forEach((cell,j)=>{baseIndex[cell]=j});
  const gn=Array.from(g.z,(z,i)=>{
-   const Nt=r.depth[i],f=1/(1+Nt/p.scatter),j=igbt?d.final.bulk.indices.indexOf(i):-1;
+   const Nt=r.depth[i],f=1/(1+Nt/p.scatter),j=igbt?baseIndex[i]:-1;
    const base=j>=0?(d.initial.bulk.profileAt?.[j].muN??p.bulkMu):p.mu;
    return {z:z*1e6,x:g.x[i]*1e6,medium:g.media[i],Nt,mu0:g.active[i]?base:null,mu:g.active[i]?base*f:null,
     tau:j>=0&&d.final.bulk.profileAt?d.final.bulk.profileAt[j].tauEffective_ns:g.active[i]?1e9/(1e9/p.tau+p.thvel*p.sigma*Nt):null,

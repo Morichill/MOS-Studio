@@ -75,11 +75,21 @@ function make(p,g,profile,after,base){
    const t=i/m;
    x[i]=soi?d*.5*(1-Math.cos(pi*t)):1e-9*Math.expm1(Math.log1p(d/1e-9)*t);
  }
+ // Walk optical cells in increasing gate depth. Locate the overlapping
+ // interval once, then retain the original accumulation order for back entry.
+ const reversed=g.x[0]>g.x[g.nz-1];
+ const cellAt=j=>reversed?g.nz-1-j:j;
+ let first=0;
  for(let i=0;i<n;i++){
    const left=i?(x[i-1]+x[i])/2:0,right=i<m?(x[i]+x[i+1])/2:d;
    dx[i]=right-left;
    a[i]=i?eps/(x[i]-x[i-1]):0;b[i]=i<m?eps/(x[i+1]-x[i]):0;
-   if(after)for(let k=0;k<g.nz;k++){
+   if(!after)continue;
+   while(first<g.nz&&g.x[cellAt(first)]+g.dz[cellAt(first)]*.5<=left)first++;
+   let end=first;
+   while(end<g.nz&&g.x[cellAt(end)]-g.dz[cellAt(end)]*.5<right)end++;
+   const start=reversed?g.nz-end:first,stop=reversed?g.nz-first:end;
+   for(let k=start;k<stop;k++){
      const l=g.x[k]-g.dz[k]*.5,r=g.x[k]+g.dz[k]*.5;
      nt[i]+=profile[k]*Math.max(0,Math.min(right,r)-Math.max(left,l))/dx[i];
    }
