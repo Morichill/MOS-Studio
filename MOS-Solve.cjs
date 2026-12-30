@@ -2003,7 +2003,7 @@ function refine(p,pilot){
  }
  return marks;
 }
-root.CausalPump={refine,layout,fullRings,guardQueue,clock,pupilPhase,pulseBandwidth,chirpPhase,launch,surfaceLaunch,diffraction,padeDiffraction,radialLink,slab,make};
+root.CausalPump={bessel,refine,layout,fullRings,guardQueue,clock,pupilPhase,pulseBandwidth,chirpPhase,launch,surfaceLaunch,diffraction,padeDiffraction,radialLink,slab,make};
 if(typeof module!=="undefined")module.exports=root.CausalPump;
 })(globalThis);
 
@@ -4328,6 +4328,1692 @@ function reservoir(law,g){
 module.exports={settings,defaults,modes,make,fermi,inverse,states,blocking,curve,reservoir};
 
 },
+"src/junction.js":function(module,require){
+"use strict";
+// Cross-section of a silicon n-channel device. x runs from S to D and z
+// into Si. Units inside the finite volumes: nm, ps, N0=10^18 cm^-3, VT.
+// Electron and hole densities are independent unknowns (not excess pairs).
+const {q,kB,e0,vec}=require("./physics.js");
+const eps=11.7*e0/100;
+const defaults={
+ channel:"n",stack:"soi",body:"floating",gate_nm:600,width_um:3,extension_nm:180,junction_nm:48,
+ film_nm:120,box_nm:145,bulk_nm:800,oxide_nm:6,gradient_nm:12,dielectric:3.9,
+ acceptors_cm3:8e16,donors_cm3:1.6e18,work_V:-.72,fixed_cm2:1e10,interface_cm2:1e10,
+ backInterface_cm2:0,volume_cm3:0,temperature_K:300,gate_V:.55,drain_V:.5,body_V:0,back_V:0,
+ mobility_n:340,mobility_p:130,speed_n:1e7,speed_p:8e6,scatter_cm3:3e17,scatter_cm2:1e12,
+ srh_ns:20,auger_cm6:3.8e-31,radiative_cm3:1e-14,tie_ps:25,
+ level_eV:0,sigma_n:1e-15,sigma_p:1e-15,thermalSpeed:1e7,
+ nx:20,access:6,nz:16
+};
+const ranges={
+ gate_nm:[40,3000],width_um:[.05,500],extension_nm:[25,1000],junction_nm:[5,500],
+ film_nm:[10,1500],box_nm:[5,2000],bulk_nm:[80,10000],oxide_nm:[1,100],gradient_nm:[1,100],
+ dielectric:[2,35],acceptors_cm3:[1e14,2e18],donors_cm3:[2e16,2e19],
+ work_V:[-1.6,.5],fixed_cm2:[-2e12,2e12],interface_cm2:[0,2e12],backInterface_cm2:[0,2e12],
+ volume_cm3:[0,1e18],temperature_K:[250,450],gate_V:[-1.5,2.4],drain_V:[0,2],body_V:[-1,.25],
+ back_V:[-5,5],mobility_n:[10,1800],mobility_p:[5,650],speed_n:[1e6,1e8],speed_p:[1e6,1e8],
+ scatter_cm3:[1e14,1e22],scatter_cm2:[1e10,1e15],srh_ns:[.01,1e5],auger_cm6:[0,1e-28],
+ radiative_cm3:[0,1e-9],tie_ps:[.1,1e6],level_eV:[-.45,.45],
+ sigma_n:[1e-20,1e-11],sigma_p:[1e-20,1e-11],thermalSpeed:[1e5,1e8],
+ nx:[6,120],access:[2,32],nz:[6,60]
+};
+function checked(raw,base,bounds,choices,label){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid "+label);
+ const p={...base,...raw};
+ for(const [key,value] of Object.entries(p)){
+   if(Object.hasOwn(base,key)){
+     if(Object.hasOwn(choices,key)){if(choices[key].includes(value))continue}
+     else if(Object.hasOwn(bounds,key)&&Number.isFinite(value)&&value>=bounds[key][0]&&value<=bounds[key][1])continue;
+   }
+   throw Error("Invalid "+label+"."+key);
+ }
+ return p;
+}
+function settings(raw={}){
+ const p=checked(raw,defaults,ranges,{channel:["n"],stack:["soi","bulk"],body:["floating","tied"]},"device");
+ if(p.stack==="bulk"){
+   if(raw.body==="floating")throw Error("Bulk needs an ohmic substrate");
+   p.body="tied";
+ }
+ if(![p.nx,p.access,p.nz].every(Number.isInteger)||p.donors_cm3<=p.acceptors_cm3||
+    p.gradient_nm>=Math.min(p.gate_nm/4,p.extension_nm/2)||
+    p.junction_nm>=(p.stack==="soi"?p.film_nm:p.bulk_nm)||
+    (p.nx+2*p.access)*p.nz>7500)throw Error("Invalid junction, doping or mesh");
+ return p;
+}
+function makeGrid(p){
+ const nx=p.nx+2*p.access,nz=p.nz,k=nx*nz;
+ const thickness=p.stack==="soi"?p.film_nm:p.bulk_nm;
+ const X=vec(nx+1),Z=vec(nz+1),x=vec(nx),z=vec(nz),dx=vec(nx),dz=vec(nz);
+ const area=vec(k),dop=vec(k);
+ // Faces at both gate edges. Cluster in the channel near both junctions.
+ for(let i=0;i<=p.nx;i++){
+   const u=2*i/p.nx-1;
+   X[p.access+i]=.5*p.gate_nm*(.35*u+.65*Math.sin(Math.PI*u/2));
+ }
+ for(let i=1;i<=p.access;i++){
+   const v=i/p.access;
+   X[nx-p.access+i]=.5*p.gate_nm+p.extension_nm*(.4*v+.6*v*v);
+   X[p.access-i]=-X[nx-p.access+i];
+ }
+ // Piecewise exponential spacing with an exact face at junction depth.
+ const j0=Math.max(3,Math.min(nz-2,Math.round(nz*Math.log1p(p.junction_nm/5)/Math.log1p(thickness/5))));
+ for(let j=0;j<=j0;j++)Z[j]=5*Math.expm1(j*Math.log1p(p.junction_nm/5)/j0);
+ Z[j0]=p.junction_nm;
+ for(let j=j0+1;j<=nz;j++)
+    Z[j]=p.junction_nm+30*Math.expm1((j-j0)*Math.log1p((thickness-p.junction_nm)/30)/(nz-j0));
+ Z[nz]=thickness;
+ for(let j=0;j<nz;j++){z[j]=.5*(Z[j]+Z[j+1]);dz[j]=Z[j+1]-Z[j]}
+ for(let i=0;i<nx;i++){
+   x[i]=.5*(X[i]+X[i+1]);dx[i]=X[i+1]-X[i];
+   const edge=(Math.abs(x[i])-.5*p.gate_nm)/p.gradient_nm;
+   for(let j=0;j<nz;j++){
+     const a=i*nz+j;
+     const reach=(p.junction_nm-z[j])/p.gradient_nm;
+     const donor=.25*(1+Math.tanh(edge))*(1+Math.tanh(reach));
+     dop[a]=(p.donors_cm3*donor-p.acceptors_cm3)*1e-18;
+     area[a]=dx[i]*dz[j];
+   }
+ }
+ return {nx,nz,k,X,Z,x,z,dx,dz,area,dop,j0,thickness};
+}
+// Bernoulli function and derivative, including the flat-band limit.
+function bern(x){
+ if(Math.abs(x)<.01){
+   const t=x*x;
+   return 1-.5*x+t*(1/12+t*(-1/720+t/30240));
+ }
+ return x/Math.expm1(x);
+}
+function derivative(x,b){
+ if(Math.abs(x)<.01)return -.5+x*(1/6+x*x*(-1/180+x*x/5040));
+ return b*((1-b)/x-1);
+}
+// No fill outside half-bandwidth in Gaussian elimination without pivoting.
+// Each row holds a full lower and upper band, indexed by column minus row.
+function solveBand(matrix,b,half,extra=null){
+ const n=b.length,w=2*half+1;
+ for(let i=0,ii=half;i<n;i++,ii+=w){
+   const diag=matrix[ii],end=Math.min(half,n-1-i);
+   if(!Number.isFinite(diag)||Math.abs(diag)<1e-34)throw Error("Singular device Jacobian");
+   const inv=1/diag;
+   for(let d=1,j=ii+w-1;d<=end;d++,j+=w-1){
+     const m=matrix[j]*inv;
+     if(!m)continue;
+     b[i+d]-=m*b[i];
+     if(extra)extra[i+d]-=m*extra[i];
+     for(let l=1;l<=end;l++)matrix[j+l]-=m*matrix[ii+l];
+   }
+ }
+ for(let i=n-1;i>=0;i--){
+   let v=b[i];
+   const j=i*w+half,end=Math.min(half,n-1-i);
+   for(let l=1;l<=end;l++)v-=matrix[j+l]*b[i+l];
+   b[i]=v/matrix[j];
+   if(extra){
+     let u=extra[i];
+     for(let l=1;l<=end;l++)u-=matrix[j+l]*extra[i+l];
+     extra[i]=u/matrix[j];
+   }
+ }
+ return b;
+}
+function material(p){
+ const V=kB*p.temperature_K/q,t=p.temperature_K,Eg=T=>1.17-4.73e-4*T*T/(T+636);
+ const ni=1e-8*(t/300)**1.5*Math.exp(Eg(300)*q/(2*kB*300)-Eg(t)/(2*V));
+ const n1=ni*Math.exp(p.level_eV/V),p1=ni*Math.exp(-p.level_eV/V);
+ const cn=p.sigma_n*p.thermalSpeed*1e6,cp=p.sigma_p*p.thermalSpeed*1e6;
+ const uBody=Math.asinh(-p.acceptors_cm3*1e-18/(2*ni));
+ const scale=q*1e4/(eps*V);
+ return {V,ni,n1,p1,cn,cp,uBody,scale};
+}
+// Occupancy and two signed capture rates per trap. The difference equals
+// the rate of stored electrons. Rates are per ps and density is scaled.
+function trap(m,n,h,old,inv,out){
+ const {cn,cp,n1,p1}=m;
+ const den=inv+cn*(n+n1)+cp*(h+p1);
+ const f=(inv*old+cn*n+cp*p1)/den;
+ const empty=(inv*(1-old)+cn*n1+cp*h)/den;
+ const fn=cn*empty/den,fh=-cp*f/den;
+ out[0]=f;out[1]=fn;out[2]=fh;
+ // Eliminate large equal capture and emission terms at equilibrium.
+ const rate=cn*cp*(n*h-n1*p1)/den;
+ out[3]=rate+inv*cn*(n*(1-old)-n1*old)/den;
+ out[4]=rate+inv*cp*(h*old-p1*(1-old))/den;
+ out[5]=cn*(empty-(n+n1)*fn);out[6]=-cn*(n+n1)*fh;
+ out[7]=cp*(h+p1)*fn;out[8]=cp*(f+(h+p1)*fh);
+ return out;
+}
+module.exports={checked,settings,makeGrid,material,bern,derivative,solveBand,trap,defaults};
+
+},
+"src/drift.js":function(module,require){
+"use strict";
+// Coupled Poisson, electron/hole Scharfetter-Gummel and localized
+// acceptor states. Metal currents are positive INTO the device.
+const {q,vec}=require("./physics.js");
+const J=require("./junction.js");
+const terms=["S","D","G","B"];
+function make(p,g=J.makeGrid(p),changes={}){
+ const {nx,nz,k,x,z,dx,dz,area,dop,j0}=g;
+ const m=J.material(p),{V,ni,uBody,scale}=m;
+ const bulk=p.stack==="bulk",tie=!bulk&&p.body==="tied";
+ const half=3*nz+2,w=half*2+1,row=w-1;
+ const M=vec(k*3*w),R=vec(k*3),state=vec(3*k),f=vec(k),tmp=vec(9);
+ const nt=vec(k),mn=vec(k),mh=vec(k),tieRate=vec(k);
+ const cOx=p.dielectric*8.8541878128e-14/(p.oxide_nm*1e-7);
+ const plate=vec(nx),contactU=vec(k),contactN=vec(k),contactP=vec(k);
+ // N_it[cm^-2]/(dz*10^-7 cm)/10^18 = N_it*10^-11/dz.
+ const under=i=>i>=p.access&&i<nx-p.access;
+ for(let i=0;i<nx;i++){
+   const sheet=p.interface_cm2+(changes.interface?.[i]??0);
+   const shift=q*(p.fixed_cm2+(changes.oxide?.[i]??0))/cOx;
+   plate[i]=uBody+(-p.work_V+shift)/V;
+   for(let j=0;j<nz;j++){
+     const a=i*nz+j;
+     const vol=p.volume_cm3+(changes.volume?.[a]??0);
+     const surface=j===0&&under(i)?sheet:(!bulk&&j===nz-1?p.backInterface_cm2:0);
+     nt[a]=vol*1e-18+surface*1e-11/dz[j];
+     const scatter=1+vol/p.scatter_cm3+
+       (under(i)?sheet*Math.exp(-z[j]/8)/p.scatter_cm2:0)+
+       (bulk?0:p.backInterface_cm2*Math.exp((z[j]-g.thickness)/8)/p.scatter_cm2);
+     mn[a]=p.mobility_n/scatter;mh[a]=p.mobility_p/scatter;
+     if(tie&&under(i)&&dop[a]<0)tieRate[a]=1/p.tie_ps;
+     contactU[a]=Math.asinh(dop[a]/(2*ni));
+     contactN[a]=ni*Math.exp(contactU[a]);contactP[a]=ni*Math.exp(-contactU[a]);
+   }
+ }
+ const gateWeight=1/(.5*dz[0]+11.7*p.oxide_nm/p.dielectric);
+ const referenceN=mn.slice(),referenceP=mh.slice();
+ function thermalMobility(energy=null,h=null){
+   for(let a=0;a<k;a++){
+     const factor=energy?(1+energy[a]/(h.capacity*p.temperature_K))**(-h.mobilityExponent):1;
+     mn[a]=referenceN[a]*factor;mh[a]=referenceP[a]*factor;
+   }
+ }
+ const backWeight=bulk?2/dz[nz-1]:1/(.5*dz[nz-1]+11.7*p.box_nm/3.9);
+ const A=1/(p.srh_ns*1e3),B=p.radiative_cm3*1e6,C=p.auger_cm6*1e24;
+ const counts=p.width_um; // 10^-3 nm^-3 times W in nm
+ const electron_mA=q*1e15*counts;
+ const current=vec(4),charge=vec(4),en=vec(4),hp=vec(4);
+ // One external circuit unknown. Its border is eliminated by solving
+ // for a second right-hand side during the same band factorization.
+ const column=vec(3*k),coupling=vec(3*k);
+ let load=null,diagonal=0,loadResidual=0,inverseStep=0;
+ function connect(dc,terminal,resistance,capacitance){
+   if(!["S","D"].includes(terminal)||!(resistance>0&&capacitance>=0))throw Error("Invalid load");
+   const index=terms.indexOf(terminal),key=index?"drain":"source";
+   load={index,key,reference:dc.bias[key]??0,offset:dc.current[index],g:1e3/resistance,c:capacitance};
+ }
+ let maxResidual=0,steps=0,maxNewton=0,backtracks=0;
+ let electricalCharge=0,lossN=0,lossP=0,numberN=0,numberP=0,trapped=0,source=0;
+ const boundary=[];
+ function port(a,t,d,span,kind){
+   boundary.push({a,t,d,span,kind});
+ }
+ for(let i=0;i<nx;i++){
+   if(under(i))port(i*nz,2,1/gateWeight,dx[i],1);
+   port(i*nz+nz-1,3,1/backWeight,dx[i],bulk?0:2);
+ }
+ for(let j=0;j<j0;j++){
+   port(j,0,.5*dx[0],dz[j],0);
+   port((nx-1)*nz+j,1,.5*dx[nx-1],dz[j],0);
+ }
+ function electrode(b,bias){
+   if(b.kind===1)return plate[(b.a/nz)|0]+bias.gate/V;
+   if(b.kind===2)return uBody+bias.back/V;
+   return contactU[b.a]+(b.t===1?bias.drain:b.t===3?bias.body:(bias.source??0))/V;
+ }
+ // Obtain a zero-bias thermal equilibrium by scalar Poisson-Newton.
+ // Use the same faces and trap statistics as the three-field solve.
+ function equilibrium(gate=0,back=0){
+   const H=nz,W=2*H+1,mat=vec(k*W),b=vec(k);
+   const bias={gate,back,drain:0,body:0};
+   for(let a=0;a<k;a++)state[a*3]=contactU[a];
+   function edge(a,d,v){
+     const idx=a*W+H;
+     mat[idx]+=v;mat[idx+d-a]-=v;
+     b[a]+=v*(state[a*3]-state[d*3]);
+   }
+   for(let it=0;it<130;it++){
+     mat.fill(0);
+     for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
+       const a=i*nz+j,r=3*a,u=state[r],n=ni*Math.exp(u),h=ni*Math.exp(-u),s=area[a]*scale;
+       state[r+1]=n;state[r+2]=h;
+       const tr=J.trap(m,n,h,0,0,tmp);
+       f[a]=tr[0];
+       b[a]=s*(n-h-dop[a]+nt[a]*f[a]);
+       mat[a*W+H]=s*(n+h+nt[a]*(tr[1]*n-tr[2]*h));
+       if(i)edge(a,a-nz,dz[j]/(x[i]-x[i-1]));
+       if(i+1<nx)edge(a,a+nz,dz[j]/(x[i+1]-x[i]));
+       if(j)edge(a,a-1,dx[i]/(z[j]-z[j-1]));
+       if(j+1<nz)edge(a,a+1,dx[i]/(z[j+1]-z[j]));
+     }
+     for(const v of boundary){
+       const g=v.span/v.d;
+       mat[v.a*W+H]+=g;b[v.a]+=g*(state[3*v.a]-electrode(v,bias));
+     }
+     J.solveBand(mat,b,H);
+     let err=0;
+     for(let a=0;a<k;a++)err=Math.max(err,Math.abs(b[a]));
+     if(err<1e-11)return measure(bias);
+     const weight=Math.min(1,3/err);
+     for(let a=0;a<k;a++)state[3*a]-=b[a]*weight;
+   }
+   throw Error("Equilibrium Poisson did not converge");
+ }
+ // Face flux per width. The derivative includes the field dependence of
+ // the symmetric high-field mobility. No transport across either oxide.
+ function face(a,d,dist,span,u2,n2,p2,t){
+   const r=3*a,r2=3*d,du=u2-state[r],n=state[r+1],h=state[r+2];
+   const diff=span/dist,i=r*w+half;
+   const abs=Math.abs(du),b=J.bern(abs),bp=J.derivative(abs,b);
+   const pos=du>=0;
+   const fwd=pos?b+du:b,rev=pos?b:b-du;
+   const df=pos?1+bp:-bp,dr=pos?bp:-1-bp;
+   const un=d<0?mn[a]:2*mn[a]*mn[d]/(mn[a]+mn[d]);
+   const uh=d<0?mh[a]:2*mh[a]*mh[d]/(mh[a]+mh[d]);
+   const fn=un*V*1e7/(dist*p.speed_n),fh=uh*V*1e7/(dist*p.speed_p);
+   const xn=1+(fn*du)**2,xh=1+(fh*du)**2;
+   const dn=100*V*diff*un/Math.sqrt(xn),dh=100*V*diff*uh/Math.sqrt(xh);
+   const jn=dn*(fwd*n-rev*n2),jh=dh*(rev*h-fwd*p2);
+   const gn=dn*(df*n-dr*n2)-jn*du*fn*fn/xn;
+   const gh=dh*(dr*h-df*p2)-jh*du*fh*fh/xh;
+   R[r]-=diff*du;R[r+1]+=jn;R[r+2]+=jh;
+   M[i]+=diff;M[i+row]-=gn;M[i+row+1]+=dn*fwd;M[i+2*row]-=gh;M[i+2*row+2]+=dh*rev;
+   if(d<0){
+     en[t]+=jn;hp[t]+=jh;charge[t]+=diff*du/scale;
+     if(inverseStep&&load&&t===load.index){
+       column[r]-=diff;column[r+1]+=gn;column[r+2]+=gh;
+       const slope=electron_mA*(gn-gh+inverseStep*diff/scale);
+       diagonal+=slope;
+       coupling[r]-=slope;
+       coupling[r+1]+=electron_mA*dn*fwd;
+       coupling[r+2]-=electron_mA*dh*rev;
+     }
+     return;
+   }
+   const shift=r2-r,j=i+shift*w;
+   R[r2]+=diff*du;R[r2+1]-=jn;R[r2+2]-=jh;
+   M[i+shift]-=diff;M[i+row+shift]+=gn;M[i+row+shift+1]-=dn*rev;
+   M[i+2*row+shift]+=gh;M[i+2*row+shift+2]-=dh*fwd;
+   M[j]+=diff;M[j+row]-=gn;M[j+row+1]+=dn*rev;M[j+2*row]-=gh;M[j+2*row+2]+=dh*fwd;
+   M[j-shift]-=diff;M[j+row-shift]+=gn;M[j+row-shift+1]-=dn*fwd;
+   M[j+2*row-shift]+=gh;M[j+2*row-shift+2]-=dh*rev;
+ }
+ function assemble(bias,prior,inv,add){
+   M.fill(0);en.fill(0);hp.fill(0);charge.fill(0);
+   inverseStep=inv;loadResidual=0;
+   if(inv&&load){
+     column.fill(0);coupling.fill(0);
+     diagonal=V*(load.g+inv*load.c);
+   }
+   electricalCharge=lossN=lossP=numberN=numberP=trapped=source=0;
+   for(let a=0;a<k;a++){
+     const r=3*a,i=r*w+half,u=state[r],n=state[r+1],h=state[r+2],s=area[a];
+     const tr=J.trap(m,n,h,prior?prior.f[a]:0,inv,tmp);
+     f[a]=tr[0];
+     const excess=n*h-ni*ni,den=n+h+2*ni;
+     const rate=A/den+B+.5*C*(n+h),rec=rate*excess;
+     const gr=excess*(.5*C-A/(den*den)),rn=h*rate+gr,rp=n*rate+gr;
+     const rho=n-h-dop[a]+nt[a]*tr[0],generation=add?add[a]:0;
+     const deltaN=prior?n-prior.y[r+1]-generation:0;
+     const deltaP=prior?h-prior.y[r+2]-generation:0;
+     const ln=rec+nt[a]*tr[3],lp=rec+nt[a]*tr[4];
+     R[r]=s*scale*rho;R[r+1]=s*(inv*deltaN+ln);R[r+2]=s*(inv*deltaP+lp);
+     M[i+1]=s*scale*(1+nt[a]*tr[1]);M[i+2]=s*scale*(-1+nt[a]*tr[2]);
+     M[i+row+1]=s*(inv+rn+nt[a]*tr[5]);M[i+row+2]=s*(rp+nt[a]*tr[6]);
+     M[i+2*row+1]=s*(rn+nt[a]*tr[7]);M[i+2*row+2]=s*(inv+rp+nt[a]*tr[8]);
+     if(tieRate[a]){
+       const reservoir=ni*Math.exp(bias.body/V-u),g=s*tieRate[a];
+       const out=g*(h-reservoir);
+       R[r+2]+=out;hp[3]+=out;
+       M[i+2*row]+=g*reservoir;M[i+2*row+2]+=g;
+     }
+     electricalCharge-=rho*s;source+=generation*s;
+     numberN+=s*n;numberP+=s*h;trapped+=s*nt[a]*f[a];lossN+=s*ln;lossP+=s*lp;
+   }
+   for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
+     const a=i*nz+j;
+     if(i+1<nx){
+       const d=a+nz;
+       face(a,d,x[i+1]-x[i],dz[j],state[3*d],state[3*d+1],state[3*d+2],-1);
+     }
+     if(j+1<nz){
+       const d=a+1;
+       face(a,d,z[j+1]-z[j],dx[i],state[3*d],state[3*d+1],state[3*d+2],-1);
+     }
+   }
+   for(const b of boundary){
+     const a=b.a,u=electrode(b,bias);
+     if(!b.kind)face(a,-1,b.d,b.span,u,contactN[a],contactP[a],b.t);
+     else{
+       const g=b.span/b.d,v=g*(u-state[a*3]);
+       charge[b.t]+=v/scale;R[a*3]-=v;M[3*a*w+half]+=g;
+     }
+   }
+   if(inv&&load){
+     const {index:t,key,g,c,reference,offset}=load;
+     loadResidual=electron_mA*(en[t]-hp[t])-offset+
+       inv*(electron_mA*charge[t]-prior.charge_fC[t])+g*(bias[key]-reference)+
+       inv*c*(bias[key]-(prior.bias[key]??0));
+   }
+ }
+ function result(bias,prior,inv,it){
+   const charge_fC=Array.from(charge,v=>v*electron_mA);
+   const transport_mA=[],displacement_mA=[];
+   let kcl=0,nOut=0,hOut=0,gauss=electricalCharge;
+   for(let j=0;j<4;j++){
+     transport_mA[j]=electron_mA*(en[j]-hp[j]);
+     displacement_mA[j]=prior?(charge_fC[j]-prior.charge_fC[j])*inv:0;
+     current[j]=transport_mA[j]+displacement_mA[j];
+     kcl+=current[j];nOut+=en[j];hOut+=hp[j];gauss+=charge[j];
+   }
+   const i=Math.floor(nx/2)*nz;
+   let nPeak=0,pPeak=0,channel=0,phi=0,sheet=0,weight=0;
+   for(let a=0;a<k;a++){
+     nPeak=Math.max(nPeak,state[a*3+1]);pPeak=Math.max(pPeak,state[a*3+2]);
+     if(a%nz===0&&under(a/nz)){
+       const width=dx[a/nz]/p.gate_nm;
+       phi+=width*V*(state[a*3]-uBody);
+       for(let j=0;j<nz;j++){
+         const ns=state[3*(a+j)+1]*dz[j]*width;
+         sheet+=ns;channel+=ns*mn[a+j];weight+=ns;
+       }
+     }
+   }
+   const ne=counts*numberN,nh=counts*numberP,occupied=counts*trapped;
+   const born=counts*source;
+   const lostN=inv?counts*lossN/inv:0,lostP=inv?counts*lossP/inv:0;
+   const outN=inv?counts*nOut/inv:0,outP=inv?counts*hOut/inv:0;
+   const errN=prior?ne-prior.ne-born+lostN+outN:0;
+   const errP=prior?nh-prior.nh-born+lostP+outP:0;
+   const errTrap=prior?occupied-prior.occupied-lostN+lostP:0;
+   return {bias:{...bias},y:state.slice(),f:f.slice(),charge_fC,transport_mA,displacement_mA,
+     current:Array.from(current),kcl_mA:kcl,loadError_mA:loadResidual,gauss_fC:gauss*electron_mA,ne,nh,occupied,
+     born,lostN,lostP,outN,outP,errN,errP,errTrap,iterations:it,nPeak_cm3:nPeak*1e18,pPeak_cm3:pPeak*1e18,
+     center_V:V*(state[3*i]-uBody),surface_V:phi,sheet_cm2:sheet*1e11,mu:weight>0?channel/weight:0};
+ }
+ function measure(bias){
+   assemble(bias,null,0,null);
+   return result(bias,null,0,0);
+ }
+ function step(from,bias,dt=0,add=null){
+   const prior=dt?from:null,inv=dt?1/dt:0;
+   const coupled=dt&&load;
+   if(coupled)bias={...bias,[load.key]:bias[load.key]??0};
+   state.set(from.y);
+   let last=Infinity;
+   for(let it=1;it<=40;it++){
+     assemble(bias,prior,inv,add);
+     if(last<1e-8){
+       maxResidual=Math.max(maxResidual,last);maxNewton=Math.max(maxNewton,it-1);steps++;
+       return result(bias,prior,inv,it-1);
+     }
+     J.solveBand(M,R,half,coupled?column:null);
+     let delta=0;
+     if(coupled){
+       let rhs=loadResidual,schur=diagonal;
+       for(let i=0;i<state.length;i++){
+         rhs-=coupling[i]*R[i];schur-=coupling[i]*column[i];
+       }
+       delta=rhs/schur;
+       for(let i=0;i<state.length;i++)R[i]-=delta*column[i];
+     }
+     let phi=Math.abs(delta),err=0;
+     for(let i=0;i<state.length;i+=3){
+       phi=Math.max(phi,Math.abs(R[i]));
+       err=Math.max(err,Math.abs(R[i+1])/(state[i+1]+1e-9),Math.abs(R[i+2])/(state[i+2]+1e-9));
+     }
+     last=Math.max(err,phi);
+     if(!Number.isFinite(last))break;
+     const alpha=phi>1.8?1.8/phi:1;
+     if(coupled)bias[load.key]-=alpha*V*delta;
+     for(let i=0;i<state.length;i+=3){
+       state[i]-=alpha*R[i];
+       state[i+1]=Math.max(1e-40,state[i+1]-alpha*R[i+1]);
+       state[i+2]=Math.max(1e-40,state[i+2]-alpha*R[i+2]);
+     }
+   }
+   const error=Error("Device Newton failed at Vg="+bias.gate+", Vd="+bias.drain+", dt_ps="+dt+", update="+last);
+   error.retry=true;throw error;
+ }
+ function ramp(from,bias,level=0){
+   const a=from.bias;
+   const delta=Math.max(...Object.keys(bias).map(k=>Math.abs(a[k]-bias[k])));
+   if(delta<=.16||level>=10){
+     try{return step(from,bias)}
+     catch(e){if(!e.retry||level>=10)throw e}
+   }
+   const mid=Object.fromEntries(Object.keys(bias).map(k=>[k,.5*(bias[k]+a[k])]));
+   return ramp(ramp(from,mid,level+1),bias,level+1);
+ }
+ const target={gate:p.gate_V,drain:p.drain_V,body:p.body_V,back:p.back_V};
+ function dc(bias=target){
+   const s=equilibrium(bias.gate,bias.back);
+   return bias.drain===0&&bias.body===0?s:ramp(s,bias);
+ }
+ function evolve(from,dt,add=null,depth=0){
+   if(!(dt>0&&Number.isFinite(dt))||(add&&add.length!==k))throw Error("Invalid device step");
+   try{return step(from,from.bias,dt,add)}
+   catch(error){
+     if(!error.retry||depth>=10)throw error;
+     backtracks++;
+     const halfSource=add?.map(v=>.5*v);
+     const mid=evolve(from,.5*dt,halfSource,depth+1);
+     const next=evolve(mid,.5*dt,halfSource,depth+1);
+     for(const key of ["born","lostN","lostP","outN","outP","errN","errP","errTrap","iterations"])next[key]+=mid[key];
+     for(const key of ["current","transport_mA","displacement_mA"])for(let j=0;j<4;j++)next[key][j]=.5*(mid[key][j]+next[key][j]);
+     next.kcl_mA=.5*(mid.kcl_mA+next.kcl_mA);
+     next.loadError_mA=Math.max(Math.abs(mid.loadError_mA),Math.abs(next.loadError_mA));
+     return next;
+   }
+ }
+ function profile(s){
+   return Array.from(area,(_,a)=>{
+     const i=(a/nz)|0,j=a%nz;
+     return {x_nm:x[i],z_nm:z[j],dx_nm:dx[i],dz_nm:dz[j],doping_cm3:dop[a]*1e18,
+       potential_V:(s.y[3*a]-uBody)*V,n_cm3:s.y[a*3+1]*1e18,p_cm3:s.y[a*3+2]*1e18,
+       sites_cm3:nt[a]*1e18,filled:s.f[a],mobility:mn[a]};
+   });
+ }
+ return {target,dc,equilibrium,ramp,evolve,profile,connect,thermalMobility,grid:g,nt,
+   stats:()=>({steps,maxResidual,maxNewton,backtracks})};
+}
+module.exports={make,terms};
+
+},
+"src/illumination.js":function(module,require){
+"use strict";
+// Weak-field illumination of the active Si cross-section. Lengths in the
+// transfer calculation are nm, fluence in J/cm², energy at entrance in pJ.
+const L=require("./physics.js"),J=require("./junction.js");
+const {rule}=require("./screening.js");
+const {pi,vec}=L,K=4*Math.LN2;
+const pulse={energy_pJ:35,fwhm_ps:.43,waist_um:1.63,focus_um:.06,offset_um:0,shape:"gauss",order:3};
+const bounds={energy_pJ:[0,1e5],fwhm_ps:[.1,10000],waist_um:[.15,500],focus_um:[-1500,1500],
+  offset_um:[-500,500],order:[2,12]};
+const shapes=["gauss","ring","super","flat","inverse"];
+const defaults={...pulse,side:"back",lambda_nm:1550,transmission:.88,handle_um:40,cap_n:1,
+  cap_k:0,oxide_n:1.45,alpha_cm:-1,beta_cm_GW:-1,delay_ps:20,quadrature:8,objective:"paraxial",pupilNA:.85,
+  polarization:"circular",sphericalWaves:0,spectralNodes:1,angleOrder:24,radialSamples:32};
+function settings(raw={}){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid light");
+ const {second,...a}=raw;
+ const p=J.checked(a,defaults,{...bounds,lambda_nm:[400,2100],transmission:[0,1],handle_um:[0,1500],
+   cap_n:[.1,8],cap_k:[0,12],oxide_n:[1.2,3],alpha_cm:[-1,2e5],beta_cm_GW:[-1,50],
+   delay_ps:[-1e6,1e6],quadrature:[4,32],pupilNA:[.05,.99],
+   sphericalWaves:[-5,5],angleOrder:[12,128],radialSamples:[12,128]},
+   {objective:["paraxial","vector"],polarization:["x","y","circular"],spectralNodes:[1,9,15,25],shape:shapes,side:["front","back"]},"light");
+ if(!Number.isInteger(p.angleOrder)||!Number.isInteger(p.radialSamples)||!Number.isInteger(p.quadrature)||[p.alpha_cm,p.beta_cm_GW].some(x=>x<0&&x!==-1))throw Error("Invalid quadrature or absorption coefficient");
+ if(p.side==="front"&&(p.cap_n!==1||p.cap_k!==0))throw Error("Use transmission for the front aperture");
+ if(second!==undefined)p.second=J.checked(second,pulse,bounds,{shape:shapes},"second");
+ return p;
+}
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1]],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]];
+const mul=(a,b)=>[a[0]*b[0]-a[1]*b[1],a[0]*b[1]+a[1]*b[0]];
+const power=a=>a[0]**2+a[1]**2;
+const div=(a,b)=>mul(a,[b[0]/power(b),-b[1]/power(b)]);
+function normal(n,u){
+ if(u===0)return n;
+ const a=n[0]**2-n[1]**2-u*u,b=2*n[0]*n[1];
+ const r=Math.hypot(a,b),x=Math.sqrt(Math.max(0,(r+a)*.5));
+ return [x,x?b/(2*x):Math.sqrt(Math.max(0,-a))];
+}
+// Tangential E. s and p admittances refer to the normal energy flux.
+// u is transverse wavenumber in units of the vacuum wavenumber.
+function transfer(p,g,l,o,u=0,tm=false){
+ const front=l.side==="front",k=2*pi/l.lambda_nm,one=[1,0];
+ const silicon=[o.n,o.alpha*1e-7/(2*k)],oxide=[l.oxide_n,0];
+ function medium(n,d){
+   const z=normal(n,u),y=tm&&u?div(mul(n,n),z):z;
+   return {z,y,d};
+ }
+ const film=medium(silicon,g.thickness);
+ const layers=[medium(oxide,p.oxide_nm),film];
+ if(p.stack==="soi")layers.push(medium(oxide,p.box_nm));
+ if(!front)layers.reverse();
+ const n0=front?1:o.n,input=medium([n0,0],0),load=medium(front?silicon:[l.cap_n,l.cap_k],0);
+ function phase(n,d){
+   const b=Math.exp(-k*n[1]*d),x=k*n[0]*d;
+   return [b*Math.cos(x),b*Math.sin(x)];
+ }
+ let r=[0,0],t=one;
+ for(let j=layers.length;j>=0;j--){
+   const a=j?layers[j-1].y:input.y,b=layers[j]?.y??load.y;
+   const f=div(sub(a,b),add(a,b));
+   let child=r;
+   if(j<layers.length){
+     const layer=layers[j];
+     layer.right=r;
+     child=mul(r,phase(layer.z,2*layer.d));
+   }
+   const den=add(one,mul(f,child)),tr=div(add(one,f),den);
+   r=div(add(f,child),den);
+   if(j<layers.length)layers[j].left=tr;
+   else t=tr;
+ }
+ let amp=one;
+ for(const layer of layers){
+   amp=mul(amp,layer.left);
+   if(layer===film)film.amp=amp;
+   amp=mul(amp,phase(layer.z,layer.d));
+ }
+ const R=power(r),T=power(mul(amp,t))*load.y[0]/input.y[0];
+ function components(z){
+   const d=front?z:g.thickness-z;
+   const a=phase(film.z,d),b=mul(film.right,phase(film.z,2*g.thickness-d));
+   return {horizontal:mul(film.amp,add(a,b)),
+     vertical:tm?mul(film.amp,mul(div([u,0],film.z),sub(b,a))):[0,0]};
+ }
+ function field(z){
+   const v=components(z);
+   return (power(v.horizontal)+power(v.vertical))*o.n/input.y[0];
+ }
+ const before=front?p.oxide_nm:p.stack==="soi"?p.box_nm:0;
+ const pre=before*normal(oxide,u)[0];
+ return {field,components,R,T,kz:film.z[0],pre,n0};
+}
+function layer(p,g,l){
+ const o=L.optical({...L.preset("mos1550"),lambda:l.lambda_nm,alpha:l.alpha_cm,beta:l.beta_cm_GW});
+ const front=l.side==="front",loss=front?1:(1-o.R)*Math.exp(-o.alpha*l.handle_um*1e-6);
+ const alpha=o.alpha/100,beta=o.beta*100,eff=loss*l.transmission;
+ const {field,R,T}=transfer(p,g,l,{n:o.n,alpha});
+ const abs=integral(g.thickness,Math.min(50,l.lambda_nm/(5*o.n)),field)*1e-7*alpha;
+ return {R,T,abs,closure:1-R-T-abs,eff,alpha,beta,n:o.n,photon:o.photon,field};
+}
+const fine=rule(12,1);
+function integral(end,maxStep,f){
+ const n=Math.max(1,Math.ceil(end/maxStep)),step=end/n;
+ let sum=0;
+ for(let i=0;i<n;i++)for(const u of fine)sum+=u.weight*f((i+u.x)*step);
+ return sum*step;
+}
+function beam(l,o){
+ const disk=l.shape==="flat"||l.shape==="inverse";
+ const limit=disk?1:l.shape==="super"?2:5;
+ const area=2*pi*integral(limit,.05,u=>u*L.spatial(l,u));
+ const total=l.energy_pJ*1e-12*o.eff;
+ const fluence=total*1e8/area;
+ const zr=pi*o.n*l.waist_um**2/(o.wavelength*.001);
+ function slice(z){
+   const w=l.waist_um*Math.hypot(1,(z*.001-l.focus_um)/zr);
+   return {w,f:fluence/w**2,extent:w*limit};
+ }
+ return {slice,fluence,area,limit,disk,zr,na:o.wavelength*.001/(pi*l.waist_um)};
+}
+// Normalized times for terms A, B, AA, BB, AB. Cross term corresponds to
+// a sum of intensities, without optical beat or phase-locking.
+function clocks(l){
+ const a=l.fwhm_ps,b=l.second?.fwhm_ps??a,d=l.delay_ps,s=a*a+b*b;
+ const ab=2e12*Math.sqrt(K/(pi*s))*Math.exp(-K*d*d/s);
+ const rate=1e12*Math.sqrt(K/(2*pi));
+ return [{t:0,w:a,c:1},{t:d,w:b,c:l.second?1:0},
+         {t:0,w:a/Math.SQRT2,c:rate/a},{t:d,w:b/Math.SQRT2,c:l.second?rate/b:0},
+         {t:d*a*a/s,w:a*b/Math.sqrt(s),c:l.second?ab:0}];
+}
+function illuminate(p,g,l){
+ const o=layer(p,g,l),{field,...stack}=o;
+ o.wavelength=l.lambda_nm;
+ const b=l.second??{...l,energy_pJ:0};
+ const vector=l.objective==="vector";
+ const source=v=>vector?require("./objective.js").pupil(p,g,l,v,o,transfer):beam(v,o);
+ const A=source(l),B=l.second?source(b):beam(b,o),clock=clocks(l),nodes=rule(l.quadrature,1);
+ const density=clock.map(()=>vec(g.k)),pairs=vec(g.k),dose=vec(g.k),counts=vec(5);
+ const scale1=o.alpha*1e-18/o.photon,scale2=o.beta*1e-18/(2*o.photon);
+ const half=.5*p.width_um,span=Math.min(60,l.lambda_nm/(5*o.n));
+ let peakI=0,peakDose=0,peakN=0,peakZ=0,peakX=0,maxLocal=0,peakF=0;
+ let opticalPath=0,upperTPA=0;
+ // Slice the integration at both beam rims, including dark intervals.
+ // y symmetry and width averaging are applied before electrical transport.
+ function split(lo,hi,values){
+   const v=[lo,...values.filter(x=>x>lo&&x<hi),hi].sort((a,b)=>a-b);
+   return v;
+ }
+ function cuts(beam,w,center){
+   if(!beam.fluence)return [];
+   const radii=beam.disk?[0,1]:[0,.5,1,1.5,beam.limit];
+   return radii.flatMap(v=>[center-w*v,center+w*v]);
+ }
+ for(let j=0;j<g.nz;j++){
+   const ns=Math.ceil(g.dz[j]/span),thick=g.dz[j]/ns;
+   for(let h=0;h<ns;h++)for(const u of nodes){
+     const z=g.Z[j]+thick*(h+u.x),F=vector?1:field(z),a=A.slice(z),bb=B.slice(z);
+     const Ia=F*a.f,Ib=F*bb.f,invA=1/a.w,invB=1/bb.w;
+     const xCuts=[...cuts(A,a.w,l.offset_um),...cuts(B,bb.w,b.offset_um)];
+     const ra=A.fluence?a.extent:0,rb=B.fluence?bb.extent:0;
+     const incident=Math.sqrt(K/pi)*1e12*(a.f/l.fwhm_ps+bb.f/b.fwhm_ps);
+     peakF=Math.max(peakF,F);peakI=Math.max(peakI,incident*F);
+     opticalPath+=u.weight*thick*1e-7*incident*F;
+     upperTPA+=u.weight*thick*1e-7*incident*F**2*o.beta;
+     for(let i=0;i<g.nx;i++){
+       const id=i*g.nz+j,lo=g.X[i]*.001,hi=g.X[i+1]*.001;
+       const xx=split(lo,hi,xCuts);
+       for(let r=1;r<xx.length;r++){
+         const wx=xx[r]-xx[r-1];
+         if(!wx)continue;
+         for(const v of nodes){
+           const x=xx[r-1]+v.x*wx,xa=x-l.offset_um,xb=x-b.offset_um;
+           const ya=Math.sqrt(Math.max(0,ra**2-xa**2)),yb=Math.sqrt(Math.max(0,rb**2-xb**2));
+           const top=Math.min(half,Math.max(ya,yb));
+           if(!top)continue;
+           const yy=split(0,top,[ya,yb,a.w,bb.w,2*a.w,2*bb.w]);
+           const wt=u.weight/ns*v.weight*wx/(hi-lo)/half;
+           for(let s=1;s<yy.length;s++){
+             const wy=yy[s]-yy[s-1];
+             if(!wy)continue;
+             for(const t of nodes){
+               const y=yy[s-1]+wy*t.x,W=wt*t.weight*wy;
+               const fa=a.at?a.at(xa,y):y<ya?Ia*L.spatial(l,Math.sqrt(xa*xa+y*y)*invA):0;
+               const fb=bb.at?bb.at(xb,y):y<yb?Ib*L.spatial(b,Math.sqrt(xb*xb+y*y)*invB):0;
+               const aa=fa*fa*clock[2].c,cc=fb*fb*clock[3].c,cross=fa*fb*clock[4].c;
+               density[0][id]+=W*scale1*fa;density[1][id]+=W*scale1*fb;
+               density[2][id]+=W*scale2*aa;density[3][id]+=W*scale2*cc;
+               density[4][id]+=W*scale2*cross;
+               maxLocal=Math.max(maxLocal,scale1*(fa+fb)+scale2*(aa+cc+cross));
+             }
+           }
+         }
+       }
+     }
+   }
+ }
+ for(let k=0;k<g.k;k++){
+   let n=0,e=0;
+   for(let i=0;i<5;i++){
+     const a=density[i][k];n+=a;e+=(i<2?1:2)*a;
+     counts[i]+=a*g.area[k]*p.width_um;
+   }
+   pairs[k]=n;dose[k]=e*o.photon*1e18;
+   if(n>peakN){peakN=n;peakX=g.x[(k/g.nz)|0];peakZ=g.z[k%g.nz]}
+   peakDose=Math.max(peakDose,dose[k]);
+ }
+ const opa=counts[0]+counts[1],tpa=counts[2]+counts[3]+counts[4];
+ const deposited_pJ=(opa+2*tpa)*o.photon*1e12;
+ const available=(l.energy_pJ+b.energy_pJ)*o.eff;
+ const born=opa+tpa;
+ const report={...stack,opa,tpa,mixed:counts[4],born,deposited_pJ,available_pJ:available,
+   charge_fC:born*L.q*1e15,peak_cm3:peakN*1e18,local_cm3:maxLocal*1e18,peakX_nm:peakX,
+   peakZ_nm:peakZ,peakDose_J_cm3:peakDose,adiabatic_K:peakDose/1.63,
+   NA:Math.max(A.na,l.second?B.na:0),zr_um:A.zr,peakFieldFactor:vector?null:peakF,
+   boundI_GW_cm2:peakI/1e9,boundTPA:upperTPA,phaseEstimate:2*pi*4.5e-14*opticalPath/(l.lambda_nm*1e-7)};
+ if(vector)report.objective={A:A.optics,B:B.optics??null};
+ if(Math.abs(o.closure)>1e-8||!Number.isFinite(born))throw Error("Optical quadrature failed");
+ return {density,dose,pairs,clock,report};
+}
+module.exports={settings,transfer,layer,clocks,illuminate,defaults};
+
+},
+"src/transient.js":function(module,require){
+"use strict";
+// Terminal traces, closed carrier budgets and a separate monitor response.
+const L=require("./physics.js"),J=require("./junction.js"),D=require("./drift.js");
+const Q=L.q*1e15,quadrature=require("./screening.js").rule(12,1),K=4*Math.LN2;
+const defaults={samples:8,growth:1.16,tail_ps:10000,bandwidth_GHz:20,detail:"full",
+  terminal:"D",resistance_ohm:0,capacitance_fF:0,shotSeed:0,cycles:1,period_ps:10000};
+function settings(raw={}){
+ const p=J.checked(raw,defaults,{samples:[3,100],growth:[1.015,2],tail_ps:[1,1e7],
+   bandwidth_GHz:[0,1e4],resistance_ohm:[0,1e8],capacitance_fF:[0,1e7],shotSeed:[0,4294967295],
+   cycles:[1,64],period_ps:[1,1e9]},
+   {detail:["full","trace","summary"],terminal:["D","S"]},"time");
+ if(!Number.isInteger(p.samples))throw Error("Invalid time.samples");
+ if(!Number.isInteger(p.shotSeed))throw Error("Invalid time.shotSeed");
+ if(!Number.isInteger(p.cycles))throw Error("Invalid time.cycles");
+ if(!p.resistance_ohm&&p.capacitance_fF)throw Error("A capacitive load requires positive resistance");
+ return p;
+}
+// Exact normal integral to round-off. Use narrow subintervals even where
+// two distant pulses share a time mesh. Each active term sums to one.
+function fraction(left,right,c){
+ if(!c.c)return 0;
+ const a=Math.max(-4,(left-c.t)/c.w),b=Math.min(4,(right-c.t)/c.w);
+ if(b<=a)return 0;
+ const n=Math.ceil((b-a)*2),d=(b-a)/n;
+ let f=0;
+ for(let i=0;i<n;i++)for(const u of quadrature){
+   const x=a+(i+u.x)*d;
+   f+=u.weight*Math.exp(-K*x*x);
+ }
+ return f*d*Math.sqrt(K/Math.PI);
+}
+function timeline(l,opt,t){
+ const edges=[];
+ if(t.cycles>1){
+   // Each block ends at the left edge of the next exposure. Repeat the
+   // optical source only. The device and monitor keep their full state.
+   const last=timeline(l,opt,{...t,cycles:1});
+   const span=last.edges.at(-1)-t.tail_ps-last.edges[0];
+   if(t.period_ps<span+1)throw Error("Period must exceed pulse window by at least 1 ps");
+   const block=timeline(l,opt,{...t,cycles:1,tail_ps:t.period_ps-span});
+   const fractions=[],ends=[];
+   edges.push(block.edges[0]);
+   for(let j=0;j<t.cycles;j++){
+     const v=j===t.cycles-1?last:block;
+     for(let k=1;k<v.edges.length;k++){
+       const x=v.edges[k]+j*t.period_ps;
+       if(x<=edges.at(-1))throw Error("Time resolution exceeded");
+       edges.push(x);fractions.push(v.fractions[k-1]);
+     }
+     ends.push(edges.length-1);
+   }
+   return {edges,fractions,ends};
+ }
+ function pulse(center,w){
+   for(let j=-3*t.samples;j<=3*t.samples;j++)edges.push(center+j*w/t.samples);
+ }
+ pulse(0,l.fwhm_ps);
+ if(l.second)pulse(l.delay_ps,l.second.fwhm_ps);
+ const end=Math.max(...edges)+t.tail_ps;
+ // Start with short steps after each pulse, also in a long inter-pulse gap.
+ function tail(center,w){
+   let x=center+3*w,step=w/t.samples;
+   while(x<end){
+     step*=t.growth;x+=step;
+     if(x<end)edges.push(x);
+   }
+ }
+ tail(0,l.fwhm_ps);
+ if(l.second)tail(l.delay_ps,l.second.fwhm_ps);
+ edges.push(end);edges.sort((a,b)=>a-b);
+ const unique=[edges[0]];
+ for(const x of edges.slice(1))if(x>unique.at(-1)+1e-6)unique.push(x);
+ unique[unique.length-1]=end;
+ const fractions=unique.slice(1).map((right,j)=>opt.clock.map(c=>fraction(unique[j],right,c)));
+ const sums=opt.clock.map((c,i)=>fractions.reduce((a,f)=>a+f[i],0));
+ for(const f of fractions)for(let i=0;i<f.length;i++)if(sums[i])f[i]/=sums[i];
+ return {edges:unique,fractions,ends:[unique.length-1]};
+}
+function filter(old,input,dt,tau){
+ if(!tau)return {end:input,area:input*dt};
+ const delta=(input-old)*(-Math.expm1(-dt/tau));
+ return {end:old+delta,area:input*dt-tau*delta};
+}
+function trace(p,g,l,t,opt,d,dc,h=null){
+ const {edges,fractions,ends}=timeline(l,opt,t),n=edges.length;
+ const history=[];
+ let initialQ=0,initialH=0,initialCount=0,localPeak=0,localRead=0;
+ const random=t.shotSeed?require("./shot.js").sampler(t.shotSeed,p,g,opt):null;
+ const all=[1,1,1,1,1];
+ const thermal=h?require("./mosheat.js").make(p,g,opt,h):null;
+ let thermalRow=thermal?{dT_K:0,channel_K:0,hot_fJ:0,lattice_fJ:0,outHeat_fJ:0}:null;
+ let work_fJ=0;
+ const full=t.detail==="full",keep=t.detail!=="summary";
+ const node=t.terminal==="D"?"drain":"source",idx=D.terms.indexOf(t.terminal);
+ if(t.resistance_ohm)d.connect(dc,t.terminal,t.resistance_ohm,t.capacitance_fF);
+ const circuit={terminal:t.terminal,supply_V:(dc.bias[node]??0)+dc.current[idx]*t.resistance_ohm/1000,
+   peak_mV:0,peak_ps:null,error_mA:0,supply_fC:0};
+ let voltage=0,supply=0;
+ const tau=t.bandwidth_GHz?1e3/(2*Math.PI*t.bandwidth_GHz):0;
+ const sums=()=>[0,0,0,0],raw=sums(),monitor=sums(),integral=sums(),filtered=sums(),peak=sums(),when=sums();
+ const peakRead=sums(),tRead=sums(),cond=sums(),disp=sums();
+ const balance={kcl_mA:Math.abs(dc.kcl_mA),gauss_fC:Math.abs(dc.gauss_fC),step_pairs:0,generated:0,
+   nOut:0,pOut:0,nLoss:0,pLoss:0,nError:0,pError:0,trapError:0};
+ let prev=dc,peakState=dc,highest=0,maxDeltaP=0,minDeltaP=0,maxDeltaN=0,minDeltaN=0,peakHole=dc;
+ const rows=[],add=L.vec(g.k);
+ function row(s,j){
+   const r={t_ps:edges[j],dt_ps:j?edges[j]-edges[j-1]:0,born:s.born,
+     excess_e:s.ne-dc.ne,excess_h:s.nh-dc.nh,captured:s.occupied-dc.occupied,
+     bodySignal_mV:1e3*(s.center_V-dc.center_V),surface_mV:1e3*(s.surface_V-dc.surface_V),
+     sheet_cm2:s.sheet_cm2,mobility:s.mu,kcl_mA:s.kcl_mA,gauss_fC:s.gauss_fC,
+     nLoss:s.lostN,pLoss:s.lostP,nOut:s.outN,pOut:s.outP,load_mV:voltage*1e3,supply_mA:supply,work_fJ,...thermalRow};
+   for(let i=0;i<4;i++){
+     const a=D.terms[i];
+     r["dI"+a+"_mA"]=raw[i];r["read"+a+"_mA"]=monitor[i];r["Q"+a+"_fC"]=integral[i];
+     r["transport"+a+"_mA"]=s.transport_mA[i]-dc.current[i];
+     r["disp"+a+"_mA"]=s.displacement_mA[i];
+   }
+   rows.push(r);
+ }
+ if(keep)row(dc,0);
+ for(let j=1;j<n;j++){
+   const dt=edges[j]-edges[j-1],weights=fractions[j-1];
+   add.fill(0);
+   if(random)random.step(weights,add);
+   else for(let b=0;b<5;b++)if(weights[b]){
+     const w=weights[b],density=opt.density[b];
+     for(let k=0;k<g.k;k++)add[k]+=density[k]*w;
+   }
+   if(thermal){
+     thermalRow=random?thermal.advance(edges[j],dt,all,random.density):thermal.advance(edges[j],dt,weights);
+     if(h.mobilityExponent)d.thermalMobility(thermal.H,h);
+   }
+   const s=random&&prev===dc&&random.report.born===0?dc:d.evolve(prev,dt,add);
+   // Potential of the back gate can differ from that of a selective tie.
+   const bodyPlate=p.stack==="soi"?p.back_V:p.body_V;
+   work_fJ+=dt*((s.bias.source??0)*s.current[0]+s.bias.drain*s.current[1]-p.drain_V*dc.current[1]+
+     p.gate_V*s.current[2]+p.body_V*(s.transport_mA[3]-dc.current[3])+bodyPlate*s.displacement_mA[3]);
+   const lastV=voltage;
+   voltage=(s.bias[node]??0)-(dc.bias[node]??0);
+   supply=s.current[idx]-dc.current[idx]+t.capacitance_fF*(voltage-lastV)/dt;
+   circuit.supply_fC+=supply*dt;
+   if(Math.abs(voltage*1e3)>Math.abs(circuit.peak_mV)){
+     circuit.peak_mV=voltage*1e3;circuit.peak_ps=edges[j];
+   }
+   circuit.error_mA=Math.max(circuit.error_mA,Math.abs(s.loadError_mA));
+   balance.generated+=s.born;balance.nOut+=s.outN;balance.pOut+=s.outP;
+   balance.nLoss+=s.lostN;balance.pLoss+=s.lostP;
+   balance.kcl_mA=Math.max(balance.kcl_mA,Math.abs(s.kcl_mA));
+   balance.gauss_fC=Math.max(balance.gauss_fC,Math.abs(s.gauss_fC));
+   balance.step_pairs=Math.max(balance.step_pairs,Math.abs(s.errN),Math.abs(s.errP),Math.abs(s.errTrap));
+   for(let i=0;i<4;i++){
+     raw[i]=s.current[i]-dc.current[i];
+     const read=filter(monitor[i],raw[i],dt,tau);
+     monitor[i]=read.end;
+     integral[i]+=raw[i]*dt;filtered[i]+=read.area;
+     cond[i]+=(s.transport_mA[i]-dc.current[i])*dt;
+     disp[i]+=s.displacement_mA[i]*dt;
+     if(Math.abs(raw[i])>Math.abs(peak[i])){
+       peak[i]=raw[i];when[i]=edges[j];
+       if(i===1)peakState=s;
+     }
+     if(Math.abs(monitor[i])>Math.abs(peakRead[i])){
+       peakRead[i]=monitor[i];tRead[i]=edges[j];
+     }
+   }
+   if(s.nh-dc.nh>maxDeltaP){maxDeltaP=s.nh-dc.nh;peakHole=s}
+   maxDeltaN=Math.max(maxDeltaN,s.ne-dc.ne);
+   minDeltaN=Math.min(minDeltaN,s.ne-dc.ne);
+   minDeltaP=Math.min(minDeltaP,s.nh-dc.nh);
+   highest=Math.max(highest,Math.abs(s.center_V-dc.center_V));
+   if(keep)row(s,j);
+   if(Math.abs(raw[1])>Math.abs(localPeak))localPeak=raw[1];
+   if(Math.abs(monitor[1])>Math.abs(localRead))localRead=monitor[1];
+   if(j===ends[history.length]){
+     history.push({cycle:history.length+1,end_ps:edges[j],born:balance.generated-initialCount,
+       beforeH:initialH,afterH:s.nh-dc.nh,captured:s.occupied-dc.occupied,peak_mA:localPeak,
+       readPeak_mA:localRead,final_mA:raw[1],QD_fC:integral[1]-initialQ,total_fC:integral[1]});
+     initialCount=balance.generated;initialH=s.nh-dc.nh;initialQ=integral[1];localPeak=localRead=0;
+   }
+   prev=s;
+ }
+ balance.nError=prev.ne-dc.ne-balance.generated+balance.nOut+balance.nLoss;
+ balance.pError=prev.nh-dc.nh-balance.generated+balance.pOut+balance.pLoss;
+ balance.trapError=prev.occupied-dc.occupied-balance.nLoss+balance.pLoss;
+ const injected=random?random.report.born:opt.report.born*t.cycles;
+ balance.generationError=balance.generated-injected;
+ balance.sumQ_fC=integral.reduce((a,b)=>a+b,0);
+ const ports={};
+ for(let i=0;i<4;i++){
+   const q=integral[i],gain=injected>1e-6?q/(Q*injected):null;
+   ports[D.terms[i]]={dc_mA:dc.current[i],peak_mA:peak[i],peak_ps:when[i],last_mA:raw[i],
+     Q_fC:q,transport_fC:cond[i],displacement_fC:disp[i],gain,readPeak_mA:peakRead[i],
+     readPeak_ps:tRead[i],readQ_fC:filtered[i],readLast_mA:monitor[i]};
+ }
+ circuit.final_mV=voltage*1e3;
+ const report={steps:n-1,start_ps:edges[0],end_ps:edges.at(-1),tau_ps:tau,circuit,work_fJ,
+   maxExcessH:maxDeltaP,maxExcessN:maxDeltaN,minExcessH:minDeltaP,minExcessN:minDeltaN,maxSurface_mV:highest*1e3,
+   finalH:prev.nh-dc.nh,finalN:prev.ne-dc.ne,finalCaptured:prev.occupied-dc.occupied,ports,balance};
+ if(random)report.shot=random.report;
+ if(t.cycles>1)report.cycles=history;
+ if(thermal){
+   report.thermal=thermal.stats;
+   d.thermalMobility();
+ }
+ const vt=J.material(p).V;
+ const fields=full?d.profile(dc).map((a,i)=>({...a,generated_cm3:(random?random.realized[i]:t.cycles*opt.pairs[i])*1e18,
+     dose_J_cm3:random?random.dose[i]:opt.dose[i]*t.cycles,
+     peakDn_cm3:(peakState.y[3*i+1]-dc.y[3*i+1])*1e18,
+     peakDp_cm3:(peakState.y[3*i+2]-dc.y[3*i+2])*1e18,
+     peakPhi_mV:(peakState.y[3*i]-dc.y[3*i])*vt*1e3,
+     bodyDelta_cm3:(peakHole.y[3*i+2]-dc.y[3*i+2])*1e18,
+     finalDf:prev.f[i]-dc.f[i]})):[];
+ if(thermal)for(let i=0;i<fields.length;i++)fields[i].peakTemperature_K=thermal.highest[i];
+ return {report,rows,fields};
+}
+module.exports={settings,fraction,timeline,filter,trace};
+
+},
+"src/aging.js":function(module,require){
+"use strict";
+// Conditional conversion of *deposited energy in Si* into additional sites.
+// No inference of damage cross sections or ionization in the oxide.
+const L=require("./physics.js"),J=require("./junction.js"),D=require("./drift.js");
+const defaults={pulses:1,rate_Hz:1000,volumeFraction:0,interfaceFraction:0,cost_eV:5,
+  depth_nm:5,saturation_cm3:1e17,saturation_cm2:1e12,anneal_s:0,read_s:0,oxideSheet_cm2:0,
+  vg0_V:0,vg1_V:1.2,points:25,vd1_V:1,outputPoints:11,criterion_uA:0.1,testPulse:false};
+function settings(raw={}){
+ const a=J.checked(raw,defaults,{pulses:[1,1e12],rate_Hz:[.001,1e10],volumeFraction:[0,1],
+   interfaceFraction:[0,1],cost_eV:[1,1e3],depth_nm:[.1,1000],
+   saturation_cm3:[1,1e19],saturation_cm2:[1,5e12],anneal_s:[0,1e12],read_s:[0,1e12],oxideSheet_cm2:[-2e12,2e12],
+   vg0_V:[-1.5,2],vg1_V:[-1,2.4],points:[3,201],vd1_V:[.001,2],outputPoints:[2,201],
+   criterion_uA:[.0001,100]} ,{testPulse:[false,true]},"aging");
+ if(a.volumeFraction+a.interfaceFraction>1||a.vg1_V<=a.vg0_V||
+    ![a.points,a.outputPoints,a.pulses].every(Number.isInteger))throw Error("Invalid aging fractions or sweep");
+ return a;
+}
+// x[n+1] = capacity*(1-exp(-h)) + exp(-h-period/tau)*x[n].
+// Zero anneal time is the explicit no-annealing convention.
+function accumulate(per,capacity,a){
+ if(!per)return 0;
+ const h=per/capacity,d=a.anneal_s?1/(a.rate_Hz*a.anneal_s):0;
+ const factor=-Math.expm1(-h)*Math.expm1(-a.pulses*(h+d))/Math.expm1(-(h+d));
+ return capacity*factor*(a.anneal_s?Math.exp(-a.read_s/a.anneal_s):1);
+}
+function defects(p,g,a,opt){
+ const volume=L.vec(g.k),sites=L.vec(g.nx),oxide=L.vec(g.nx);
+ let volCount=0,itCount=0,total=0,zSum=0,zPeak=0,peak=0,peakIt=0;
+ for(let i=0;i<g.nx;i++){
+   const gate=i>=p.access&&i<g.nx-p.access;
+   let sheet=0;
+   for(let j=0;j<g.nz;j++){
+     const k=i*g.nz+j,base=opt.dose[k]/(a.cost_eV*L.q);
+     const weight=Math.exp(-g.Z[j]/a.depth_nm)*(-Math.expm1(-g.dz[j]/a.depth_nm))*a.depth_nm;
+     if(gate)sheet+=a.interfaceFraction*base*weight*1e-7;
+     const v=volume[k]=accumulate(a.volumeFraction*base,a.saturation_cm3,a);
+     if(v>peak){peak=v;zPeak=g.z[j]}
+     const count=v*g.area[k]*p.width_um*1e-18;
+     volCount+=count;zSum+=count*g.z[j];total+=base*g.area[k]*p.width_um*1e-18;
+   }
+   sites[i]=accumulate(sheet,a.saturation_cm2,a);
+   peakIt=Math.max(peakIt,sites[i]);
+   if(gate)oxide[i]=a.oxideSheet_cm2;
+   itCount+=sites[i]*g.dx[i]*p.width_um*1e-11;
+ }
+ const used=itCount+volCount;
+ return {volume,interface:sites,oxide,report:{volCount,itCount,peak_cm3:peak,peak_cm2:peakIt,
+   peakZ_nm:peak?zPeak:null,centerZ_nm:volCount?zSum/volCount:null,
+   energyFraction:total?used/(total*a.pulses):0,oxideSheet_cm2:a.oxideSheet_cm2}};
+}
+function features(rows,key,criterion){
+ let gm=-Infinity,vg=null;
+ function cross(threshold){
+   for(let i=1;i<rows.length;i++){
+     const a=rows[i-1],b=rows[i],lo=a[key],hi=b[key];
+     if(lo>0&&lo<=threshold&&hi>=threshold&&hi>lo){
+       return a.gate_V+(b.gate_V-a.gate_V)*Math.log(threshold/lo)/Math.log(hi/lo);
+     }
+   }
+   return null;
+ }
+ for(let i=1;i<rows.length;i++){
+   const a=rows[i-1],b=rows[i],value=(b[key]-a[key])/(b.gate_V-a.gate_V);
+   if(value>gm){gm=value;vg=.5*(b.gate_V+a.gate_V)}
+ }
+ const vt=cross(criterion),below=cross(criterion*.1);
+ return {threshold_V:vt,swing_mV:vt===null||below===null?null:1e3*(vt-below),
+   maxGm_mS:gm,at_V:vg,low_mA:rows[0][key],high_mA:rows.at(-1)[key]};
+}
+function sweep(p,g,a,opt,d,dc,fields){
+ const changes=defects(p,g,a,opt),fresh=changes.report;
+ const pristine=!fresh.volCount&&!fresh.itCount&&!fresh.oxideSheet_cm2;
+ const damaged=pristine?d:D.make(p,g,changes),after=pristine?dc:damaged.dc();
+ const criterion=a.criterion_uA*p.width_um/p.gate_nm; // µA times W/L, converted to mA
+ function scan(what,lo,hi,count){
+   const rows=[];
+   let from=dc,to=after;
+   for(let i=0;i<count;i++){
+     const bias={...d.target,[what]:lo+(hi-lo)*i/(count-1)};
+     from=d.ramp(from,bias);
+     to=pristine?from:damaged.ramp(to,bias);
+     rows.push({gate_V:bias.gate,drain_V:bias.drain,before_mA:from.current[1],after_mA:to.current[1],
+       delta_mA:to.current[1]-from.current[1],beforeMu:from.mu,afterMu:to.mu,beforeSheet_cm2:from.sheet_cm2,
+       afterSheet_cm2:to.sheet_cm2,kcl_mA:Math.max(Math.abs(from.kcl_mA),Math.abs(to.kcl_mA))});
+   }
+   return rows;
+ }
+ const transfer=scan("gate",a.vg0_V,a.vg1_V,a.points);
+ const output=scan("drain",0,a.vd1_V,a.outputPoints);
+ const before=features(transfer,"before_mA",criterion),post=features(transfer,"after_mA",criterion);
+ const shift=before.threshold_V===null||post.threshold_V===null?null:1e3*(post.threshold_V-before.threshold_V);
+ const report={...fresh,before,after:post,criterion_mA:criterion,shift_mV:shift,
+   before_mA:dc.current[1],after_mA:after.current[1],beforeMu:dc.mu,afterMu:after.mu};
+ for(let k=0;k<fields.length;k++){
+   fields[k].created_cm3=changes.volume[k];
+   fields[k].created_cm2=k%g.nz?0:changes.interface[k/g.nz];
+   fields[k].afterFilled=after.f[k];
+ }
+ return {report,transfer,output,afterStats:pristine?null:damaged.stats(),damaged,after};
+}
+module.exports={settings,accumulate,defects,features,sweep};
+
+},
+"src/mosheat.js":function(module,require){
+"use strict";
+// Independent thermal channels for a prescribed optical source. U = hot
+// excitation energy density, H = lattice energy density in J/cm³. Neither
+// channel adds the work of external sources to the local deposition.
+const L=require("./physics.js"),J=require("./junction.js");
+const defaults={source:"excess",diffusion_cm2_s:15,relax_ps:.5,conductivity:130,capacity:1.63,
+  oxideConductivity:1.4,interface_m2K_GW:5,gate:"sink",back:"sink",contacts:"sink",
+  mobilityExponent:0};
+function settings(raw={}){
+ return J.checked(raw,defaults,{diffusion_cm2_s:[0,200],relax_ps:[.01,1000],
+   conductivity:[1,600],capacity:[.1,10],oxideConductivity:[.1,50],interface_m2K_GW:[0,1e5],
+   mobilityExponent:[0,5]}, {source:["excess","total"],gate:["sink","adiabatic"],
+     back:["sink","adiabatic"],contacts:["sink","adiabatic"]},"heat");
+}
+function make(p,g,opt,h){
+ const {nx,nz,k,x,z,dx,dz,area}=g,band=2*nz+1;
+ const M=L.vec(k*band),b=L.vec(k),cold=L.vec(k*band),hot=L.vec(k*band);
+ const U=L.vec(k),H=L.vec(k),injection=L.vec(k),leak=L.vec(k),highest=L.vec(k);
+ const photon=opt.report.photon,t=p.temperature_K,Eg=L.q*(1.17-4.73e-4*t*t/(t+636));
+ const e1=1e18*(h.source==="total"?photon:Math.max(0,photon-Eg));
+ const e2=1e18*(h.source==="total"?2*photon:Math.max(0,2*photon-Eg));
+ const D=h.conductivity/h.capacity,Dhot=h.diffusion_cm2_s*100,scale=p.width_um*1e-3;
+ // D in nm²/ps: 1 W/(m K) divided by 1 J/(cm³ K) is 1 nm²/ps.
+ const stats={injected_fJ:0,hot_fJ:0,lattice_fJ:0,escaped_fJ:0,peak_K:0,peak_ps:null,
+   x_nm:null,z_nm:null,peakChannel_K:0,maxError_fJ:0};
+ function neighbour(a,c,v){
+   for(const [m,d] of [[cold,D],[hot,Dhot]]){
+     const idx=a*band+nz;
+     m[idx]+=d*v;m[idx+c-a]-=d*v;
+   }
+ }
+ function sink(size,span,oxide){
+   return D*span/(size+h.conductivity*(oxide/h.oxideConductivity+h.interface_m2K_GW));
+ }
+ for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
+   const a=i*nz+j;
+   if(i)neighbour(a,a-nz,dz[j]/(x[i]-x[i-1]));
+   if(i+1<nx)neighbour(a,a+nz,dz[j]/(x[i+1]-x[i]));
+   if(j)neighbour(a,a-1,dx[i]/(z[j]-z[j-1]));
+   if(j+1<nz)neighbour(a,a+1,dx[i]/(z[j+1]-z[j]));
+   if(!j&&i>=p.access&&i<nx-p.access&&h.gate==="sink")leak[a]+=sink(.5*dz[j],dx[i],p.oxide_nm);
+   if(j===nz-1&&h.back==="sink")leak[a]+=sink(.5*dz[j],dx[i],p.stack==="soi"?p.box_nm:0);
+   if((!i||i===nx-1)&&j<g.j0&&h.contacts==="sink")leak[a]+=sink(.5*dx[i],dz[j],0);
+   cold[a*band+nz]+=leak[a];
+ }
+ function advance(time,dt,weights,density=opt.density){
+   injection.fill(0);
+   for(let j=0;j<5;j++)if(weights[j]){
+     const w=weights[j]*(j<2?e1:e2),n=density[j];
+     for(let a=0;a<k;a++)injection[a]+=w*n[a];
+   }
+   M.set(hot);
+   for(let a=0;a<k;a++){
+     const v=area[a];
+     M[a*band+nz]+=v*(1/dt+1/h.relax_ps);
+     b[a]=v*(U[a]+injection[a])/dt;
+     stats.injected_fJ+=scale*v*injection[a];
+   }
+   U.set(J.solveBand(M,b,nz));
+   M.set(cold);
+   for(let a=0;a<k;a++){
+     M[a*band+nz]+=area[a]/dt;
+     b[a]=area[a]*(H[a]/dt+U[a]/h.relax_ps);
+   }
+   H.set(J.solveBand(M,b,nz));
+   let peak=0,channel=0,hotEnergy=0,lattice=0,out=0;
+   for(let a=0;a<k;a++){
+     const v=H[a]/h.capacity,i=(a/nz)|0;
+     highest[a]=Math.max(highest[a],v);peak=Math.max(peak,v);
+     if(v>stats.peak_K){
+       stats.peak_K=v;stats.peak_ps=time;stats.x_nm=x[i];stats.z_nm=z[a%nz];
+     }
+     if(a%nz===0&&i>=p.access&&i<nx-p.access)channel+=v*dx[i]/p.gate_nm;
+     hotEnergy+=area[a]*U[a];lattice+=area[a]*H[a];out+=leak[a]*H[a]*dt;
+   }
+   stats.peakChannel_K=Math.max(channel,stats.peakChannel_K);
+   stats.hot_fJ=hotEnergy*scale;stats.lattice_fJ=lattice*scale;stats.escaped_fJ+=out*scale;
+   stats.maxError_fJ=Math.max(stats.maxError_fJ,Math.abs(stats.injected_fJ-stats.hot_fJ-stats.lattice_fJ-stats.escaped_fJ));
+   return {dT_K:peak,channel_K:channel,hot_fJ:stats.hot_fJ,lattice_fJ:stats.lattice_fJ,outHeat_fJ:stats.escaped_fJ};
+ }
+ return {advance,stats,H,highest};
+}
+module.exports={settings,make};
+
+},
+"src/mos2d.js":function(module,require){
+"use strict";
+// Reproducible, browser-free nMOS experiment. No global preset mutation.
+const J=require("./junction.js"),D=require("./drift.js"),I=require("./illumination.js");
+const T=require("./transient.js"),A=require("./aging.js");
+const P=require("./complementary.js");
+function settings(raw={}){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid MOS experiment");
+ if(raw.device?.channel==="p")return P.physical(settings(P.dual(raw)));
+ for(const k of Object.keys(raw))if(!["device","light","time","aging","mode","heat"].includes(k))throw Error("Unknown experiment."+k);
+ const {mode=raw.aging===undefined?"pulse":"all"}=raw;
+ if(!["optics","pulse","sweep","all"].includes(mode))throw Error("Invalid experiment.mode");
+ if(raw.aging!==undefined&&mode!=="sweep"&&mode!=="all")throw Error("Aging requires sweep or all");
+ const device=J.settings(raw.device),light=I.settings(raw.light),time=T.settings(raw.time);
+ const p={mode,device,light,time};
+ if(time.shotSeed&&mode!=="pulse")throw Error("A sampled pulse requires mode pulse");
+ if(raw.heat!==undefined){
+   if(mode!=="pulse"&&mode!=="all")throw Error("Heat requires pulse or all");
+   p.heat=require("./mosheat.js").settings(raw.heat);
+ }
+ if(mode==="sweep"||mode==="all")p.aging=A.settings(raw.aging);
+ if(p.aging?.testPulse&&mode!=="all")throw Error("A second sensitivity measurement requires mode all");
+ return p;
+}
+function diagnose(config,opt,r,aging){
+ const notes=[],p=config.device,l=config.light;
+ if(opt.NA>1)notes.push("FOCUS_REQUIRES_IMMERSION");
+ if(opt.NA>opt.n)notes.push("FOCUS_OUTSIDE_PROPAGATING_CONE");
+ if(opt.local_cm3>1e18||opt.boundTPA>.05||opt.phaseEstimate>.1||opt.adiabatic_K>10)
+   notes.push("CHECK_STRONG_FIELD");
+ if(opt.born>0&&opt.born<100)notes.push("SMALL_PAIR_COUNT");
+ if(p.donors_cm3>3e18)notes.push("CHECK_DEGENERACY");
+ if(p.gate_nm<100)notes.push("CHECK_NONLOCAL_TRANSPORT");
+ if(l.side==="back"&&l.handle_um>0&&opt.alpha>1)notes.push("PASSIVE_HANDLE");
+ if(l.second)notes.push("INTENSITY_SUM");
+ if(r){
+   if(r.shot)notes.push("SINGLE_REALIZATION");
+   if(r.thermal&&r.thermal.maxError_fJ>Math.max(1e-10,1e-7*r.thermal.injected_fJ))notes.push("CHECK_HEAT_BALANCE");
+   if(Object.values(r.ports).some(v=>Math.abs(v.last_mA)>Math.max(1e-10,.01*Math.abs(v.peak_mA))))notes.push("TAIL_OPEN");
+   if(Object.values(r.ports).some(v=>Math.abs(v.readLast_mA)>Math.max(1e-10,.01*Math.abs(v.readPeak_mA))))notes.push("MONITOR_OPEN");
+   if(r.circuit.error_mA>1e-8||r.balance.kcl_mA>1e-8||r.balance.gauss_fC>1e-7||
+      Math.max(...["nError","pError","trapError","generationError"].map(k=>Math.abs(r.balance[k])))>Math.max(1e-4,1e-6*opt.born))
+     notes.push("CHECK_BALANCE");
+ }
+ if(aging){
+   if(aging.shift_mV===null)notes.push("THRESHOLD_OUTSIDE_SWEEP");
+   if(aging.volCount||aging.itCount||aging.oxideSheet_cm2)notes.push("SCENARIO_ONLY");
+   if(config.aging.pulses>1&&(6*Math.max(l.fwhm_ps,l.second?.fwhm_ps??0)+(l.second?Math.abs(l.delay_ps):0))*1e-12*config.aging.rate_Hz>1)
+     notes.push("OVERLAPPING_EXPOSURES");
+ }
+ return notes;
+}
+function simulate(raw){
+ if(raw?.device?.channel==="p")return P.convert(simulate(P.dual(raw)));
+ const config=settings(raw),{device:p,light:l,time:t,aging:a,mode}=config;
+ const g=J.makeGrid(p),opt=I.illuminate(p,g,l);
+ const report={optics:opt.report,mesh:{nx:g.nx,nz:g.nz,thickness_nm:g.thickness,
+   minDx_nm:Math.min(...g.dx),minDz_nm:Math.min(...g.dz)}};
+ const result={config,report,trace:[],fields:[],transfer:[],output:[]};
+ if(mode!=="optics"){
+   const d=D.make(p,g),dc=d.dc();
+   report.dc={current_mA:dc.current,charge_fC:dc.charge_fC,sheet_cm2:dc.sheet_cm2,mobility:dc.mu,
+     surface_V:dc.surface_V,kcl_mA:dc.kcl_mA,gauss_fC:dc.gauss_fC};
+   if(mode!=="sweep"){
+     const pulse=T.trace(p,g,l,t,opt,d,dc,config.heat);
+     result.trace=pulse.rows;result.fields=pulse.fields;
+     report.transient=pulse.report;
+   }else if(t.detail==="full"){
+     result.fields=d.profile(dc).map((a,i)=>({...a,generated_cm3:opt.pairs[i]*1e18,dose_J_cm3:opt.dose[i]}));
+   }
+   if(a){
+     const aged=A.sweep(p,g,a,opt,d,dc,result.fields);
+     report.aging=aged.report;report.afterStats=aged.afterStats;
+     if(a.testPulse){
+       const post=T.trace(p,g,l,t,opt,aged.damaged,aged.after,config.heat);
+       result.post=post.rows;
+       report.post=post.report;
+       report.afterStats=aged.damaged.stats();
+     }
+     if(t.detail!=="summary"){result.transfer=aged.transfer;result.output=aged.output}
+   }
+   report.solver=d.stats();
+ }
+ report.flags=diagnose(config,opt.report,report.transient,report.aging);
+ if(report.post)report.postFlags=diagnose(config,opt.report,report.post,report.aging);
+ return result;
+}
+function metrics({config,report}){
+ const {device:p,light:l,time:t}=config;
+ const {optics:o,transient:r,dc,aging:a,flags}=report;
+ const port=r?.ports.D,source=r?.ports.S;
+ return {pChannel:+(p.channel==="p"),soi:+(p.stack==="soi"),floating:+(p.body==="floating"),gate_V:p.gate_V,drain_V:p.drain_V,
+   lambda_nm:l.lambda_nm,energy_pJ:l.energy_pJ,fwhm_ps:l.fwhm_ps,second_pJ:l.second?.energy_pJ??0,delay_ps:l.delay_ps,
+   offset_um:l.offset_um,width_um:p.width_um,born:r?.shot?.born??o.born*t.cycles,opa:r?.shot?.opa??o.opa*t.cycles,
+   tpa:r?.shot?.tpa??o.tpa*t.cycles,mixed:r?.shot?.mixed??o.mixed*t.cycles,
+   charge_fC:r?.shot?r.shot.born*1.602176634e-4:o.charge_fC*t.cycles,dose_J_cm3:o.peakDose_J_cm3,local_cm3:o.local_cm3,z_nm:o.peakZ_nm,
+   dc_mA:dc?.current_mA[1],peak_mA:port?.peak_mA,peak_ps:port?.peak_ps,read_mA:port?.readPeak_mA,
+   QD_fC:port?.Q_fC,QS_fC:source?.Q_fC,readS_mA:source?.readPeak_mA,final_mA:port?.last_mA,
+   source_mA:source?.peak_mA,gain:port?.gain,excessH:r?.finalH,body_mV:r?.maxSurface_mV,
+   bandwidth_GHz:t.bandwidth_GHz,tail_ps:t.tail_ps,load_mV:r?.circuit?.peak_mV??0,
+   shift_mV:a?.shift_mV,threshold_V:a?.before.threshold_V,post_V:a?.after.threshold_V,
+   beforeMu:dc?.mobility,afterMu:a?.afterMu,open:+flags.includes("TAIL_OPEN"),
+   strong:+flags.includes("CHECK_STRONG_FIELD"),conditional:+flags.includes("SCENARIO_ONLY")};
+}
+module.exports={settings,simulate,metrics,diagnose};
+
+},
+"src/setfit.js":function(module,require){
+"use strict";
+// Closed-form nonnegative amplitudes, profiled over the time constants.
+// Experimental surrogate for a source trace. No operation changes the
+// parameters of the drift-diffusion calculation.
+const {checked}=require("./junction.js");
+const bounds={train_ps:[1,1e9],window_ps:[1,1e10],slow_ns:[0,1e6],baseline_mA:[-1e4,1e4]};
+function basis(t,rise,fall){
+ if(t>=0)return Math.exp(-t/fall);
+ return t<=-5*rise?0:Math.expm1(-5-t/rise)/Math.expm1(-5);
+}
+function area(t,rise,fall){
+ if(t<=-5*rise)return 0;
+ const pre=5*rise+Math.min(t,0);
+ return (pre+rise*Math.expm1(-pre/rise))/(-Math.expm1(-5))
+   -(t>0?fall*Math.expm1(-t/fall):0);
+}
+function fit(raw){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid fit");
+ const {points,...options}=raw;
+ const a=checked(options,{train_ps:1500,window_ps:10000,slow_ns:0,baseline_mA:0},bounds,{},"fit");
+ if(!Array.isArray(points)||points.length<12||points.length>100000||
+    points.some((r,i)=>!Array.isArray(r)||r.length!==2||!r.every(Number.isFinite)||
+     Math.abs(r[1])>1e5||Math.abs(r[0])>1e12||(i&&r[0]<=points[i-1][0])))throw Error("Invalid time-current pairs");
+ const train=points.filter(v=>v[0]<=a.train_ps);
+ if(train.length<12||train[2][0]>=0||train.at(-6)[0]<=0)throw Error("Need baseline and decay samples");
+ const slow=1e3*a.slow_ns;
+ const hi=Math.min(slow ? .25*slow:1e6,a.train_ps),lo=.01;
+ if(hi<=lo)throw Error("Slow component overlaps the lower bound");
+ function solve(rise,fast){
+   let xx=0,yy=0,xy=0,xi=0,yi=0,ii=0;
+   for(const [t,i] of train){
+     const x=basis(t,rise,fast),y=slow?basis(t,rise,slow):0,j=i-a.baseline_mA;
+     xx+=x*x;yy+=y*y;xy+=x*y;xi+=x*j;yi+=y*j;ii+=j*j;
+   }
+   const det=xx*yy-xy*xy;
+   let A=0,B=0;
+   if(det>1e-14*xx*yy){
+     A=(xi*yy-yi*xy)/det;B=(yi*xx-xi*xy)/det;
+   }
+   if(!slow||det<=1e-14*xx*yy||A<0||B<0){
+     if(slow&&yy&&(!xx||Math.max(0,yi)**2/yy>Math.max(0,xi)**2/xx))B=Math.max(0,yi/yy),A=0;
+     else A=xx?Math.max(0,xi/xx):0,B=0;
+   }
+   const error=Math.max(0,ii-A*xi-B*yi);
+   return {rise,fast,A,B,error};
+ }
+ // A coarse scan avoids local minima at the clipped pre-trigger samples.
+ const span=Math.max(.02,Math.min(-train[0][0]/2,a.train_ps));
+ let best=solve(lo,lo);
+ for(let i=0;i<=16;i++)for(let j=0;j<=24;j++){
+   const h=solve(lo*(span/lo)**(i/16),lo*(hi/lo)**(j/24));
+   if(h.error<best.error)best=h;
+ }
+ for(let step=.4;step>1e-7;step*=.5)for(let pass=0;pass<6;pass++){
+   const old=best;
+   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+     const x=Math.min(span,Math.max(lo,old.rise*Math.exp(i*step)));
+     const y=Math.min(hi,Math.max(lo,old.fast*Math.exp(j*step)));
+     const h=solve(x,y);
+     if(h.error<best.error)best=h;
+   }
+   if(old===best)break;
+ }
+ const {rise,fast,A,B}=best;
+ const value=t=>A*basis(t,rise,fast)+(slow?B*basis(t,rise,slow):0);
+ const charge=t=>A*area(t,rise,fast)+(slow?B*area(t,rise,slow):0);
+ let measured=0,loss=0;
+ const curve=points.map(([t,i],j)=>{
+   if(j)measured+=(i+points[j-1][1]-2*a.baseline_mA)*.5*(t-points[j-1][0]);
+   const model=value(t),difference=i-a.baseline_mA-model;
+   if(t>a.train_ps)loss+=difference*difference;
+   return {time_ps:t,signal_mA:i-a.baseline_mA,fit_mA:model,residual_mA:difference,
+     integrated_fC:measured,model_fC:charge(t)-charge(points[0][0])};
+ });
+ const held=points.length-train.length;
+ return {summary:{...a,train:train.length,held,rise_ps:rise,fast_ps:fast,fast_mA:A,slow_mA:B,
+   trainRMS_mA:Math.sqrt(best.error/train.length),heldRMS_mA:held?Math.sqrt(loss/held):null,
+   window_fC:charge(a.window_ps)-charge(points[0][0]),windowFast_fC:A*(area(a.window_ps,rise,fast)-area(points[0][0],rise,fast)),
+   slowFractionObserved:slow?-Math.expm1(-train.at(-1)[0]/slow):null,
+   extrapolated:a.window_ps>points.at(-1)[0]},curve};
+}
+module.exports={basis,area,fit};
+
+},
+"src/shot.js":function(module,require){
+"use strict";
+// Optical shot noise. Draw points of a unit-rate Poisson process on
+// cumulative expected counts. Order = time bin, absorption path, cell.
+// Events in distinct bins are independent. No threshold rounding.
+function stream(seed){
+ let x=seed>>>0;
+ return function(){
+   x=(x+0x6d2b79f5)>>>0;
+   let y=x;
+   y=Math.imul(y^(y>>>15),y|1);
+   y^=y+Math.imul(y^(y>>>7),y|61);
+   const v=((y^(y>>>14))>>>0)+.5;
+   return -Math.log(v/4294967296);
+ };
+}
+function sampler(seed,p,g,opt){
+ if(!Number.isInteger(seed)||seed<1||seed>4294967295)throw Error("Invalid shot seed");
+ if(opt.report.born>1e6)throw Error("More than 1e6 expected events in one shot");
+ const next=stream(seed),counts=g.area.map(v=>v*p.width_um);
+ const density=opt.density.map(v=>new Float64Array(v.length));
+ const realized=new Float64Array(g.k),dose=new Float64Array(g.k);
+ const report={seed,expected:opt.report.born,opa:0,tpa:0,mixed:0,born:0,expectedIntegral:0,absorbed_fJ:0};
+ let target=next(),cum=0;
+ function step(weights,added){
+   for(let j=0;j<5;j++){
+     const v=density[j],mean=opt.density[j],w=weights[j];
+     v.fill(0);
+     if(!w)continue;
+     for(let i=0;i<g.k;i++){
+       cum+=mean[i]*w*counts[i];
+       if(cum<target)continue;
+       let n=0;
+       do{n++;target+=next()}while(target<=cum);
+       v[i]=n/counts[i];added[i]+=v[i];realized[i]+=v[i];
+       const perPair=opt.report.photon*(j<2?1:2);
+       dose[i]+=perPair*v[i]*1e18;
+       report.absorbed_fJ+=perPair*n*1e15;
+       report.born+=n;
+       if(j<2)report.opa+=n;
+       else report.tpa+=n;
+       if(j===4)report.mixed+=n;
+     }
+   }
+   report.expectedIntegral=cum;
+ }
+ return {step,density,report,realized,dose};
+}
+module.exports={stream,sampler};
+
+},
+"src/ensemble.js":function(module,require){
+"use strict";
+// Reuse equilibrium and optical quadrature across statistically independent
+// point-process realizations. No state persists across shots.
+const J=require("./junction.js"),D=require("./drift.js"),I=require("./illumination.js");
+const T=require("./transient.js"),M=require("./mos2d.js");
+function moments(rows,key){
+ const x=rows.map(r=>r[key]).sort((a,b)=>a-b),n=x.length;
+ const mean=x.reduce((s,v)=>s+v/n,0),variance=x.reduce((s,v)=>s+(v-mean)**2/(n-1),0);
+ const median=x.length%2?x[(n-1)/2]:.5*(x[n/2]+x[n/2-1]);
+ return {mean,sd:Math.sqrt(variance),standardError:Math.sqrt(variance/n),
+   p05:x[Math.ceil(.05*n)-1],median,p95:x[Math.ceil(.95*n)-1]};
+}
+function ensemble(raw,progress=()=>{}){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid ensemble");
+ const {shots=32,first=1,...base}=raw;
+ if(!Number.isInteger(shots)||shots<2||shots>10000||!Number.isInteger(first)||first<1||
+    first+shots>4294967296||base.time?.shotSeed)throw Error("Invalid shots or first index");
+ const P=require("./complementary.js"),complement=raw.device?.channel==="p";
+ const config=M.settings(complement?P.dual(base):base);
+ if(config.mode!=="pulse")throw Error("Use pulse mode for shots");
+ const {device:p,light:l,time:t,heat:h}=config;
+ const g=J.makeGrid(p),d=D.make(p,g),opt=I.illuminate(p,g,l),dc=d.dc(),samples=[];
+ function calculate(shotSeed){
+   const {report:r}=T.trace(p,g,l,{...t,detail:"summary",shotSeed},opt,d,dc,h);
+   const v=r.ports.D,b=r.balance;
+   const sign=complement?-1:1;
+   return {seed:shotSeed,born:r.shot?.born??opt.report.born*t.cycles,peak_mA:sign*v.peak_mA,read_mA:sign*v.readPeak_mA,
+     QD_fC:sign*v.Q_fC,QS_fC:sign*r.ports.S.Q_fC,holes:complement?r.finalN:r.finalH,work_fJ:r.work_fJ,kcl_mA:b.kcl_mA,
+     deltaPairs:Math.max(Math.abs(b.nError),Math.abs(b.pError),Math.abs(b.trapError),Math.abs(b.generationError))};
+ }
+ const continuous=calculate(0);
+ for(let i=0;i<shots;i++){
+   samples.push(calculate(first+i));progress(i+1,shots);
+ }
+ const stats=Object.fromEntries(["born","peak_mA","read_mA","QD_fC","QS_fC","holes","work_fJ"]
+   .map(key=>[key,moments(samples,key)]));
+ const zeros=samples.filter(r=>!r.born).length;
+ return {summary:{config:complement?P.physical(config):config,first,shots,continuous,stats,zeros,poissonZero:Math.exp(-opt.report.born*t.cycles),
+   maxKcl_mA:Math.max(...samples.map(v=>v.kcl_mA)),maxPairError:Math.max(...samples.map(v=>v.deltaPairs))},samples};
+}
+module.exports={moments,ensemble};
+
+},
+"src/complementary.js":function(module,require){
+"use strict";
+// Exact charge conjugation of the nondegenerate transport model. A physical
+// p-channel device has n-type body, p+ contacts and donor-like sites.
+// The dual problem has positive drive, negative acceptors and exchanged
+// material parameters. The optical and thermal problems are unchanged.
+const J=require("./junction.js");
+const defaults={...J.defaults,channel:"p",gate_V:-.55,drain_V:-.5,work_V:.72,
+  donors_cm3:J.defaults.acceptors_cm3,acceptors_cm3:J.defaults.donors_cm3};
+function opposite(r,keys){
+ for(const k of keys)if(r[k]!=null){
+   if(!Number.isFinite(r[k]))throw Error("Invalid signed parameter "+k);
+   r[k]=-r[k]||0;
+ }
+}
+function exchange(a,k,j){const v=a[k];a[k]=a[j];a[j]=v}
+function flip(device){
+ const p={...device};
+ opposite(p,["gate_V","drain_V","body_V","back_V","level_eV","fixed_cm2","work_V"]);
+ for(const [a,b] of [["acceptors_cm3","donors_cm3"],["sigma_n","sigma_p"],
+   ["mobility_n","mobility_p"],["speed_n","speed_p"]])exchange(p,a,b);
+ return p;
+}
+function invertAge(a){
+ const b={...a};
+ opposite(b,["vg0_V","vg1_V","vd1_V","oxideSheet_cm2"]);
+ return b;
+}
+function dual(raw){
+ const p={...defaults,...raw.device};
+ if(p.stack==="bulk"&&!Object.hasOwn(raw.device,"body"))p.body="tied";
+ delete p.channel;
+ const cfg={...raw,device:flip(p)};
+ if(raw.aging!==undefined){
+   if(!raw.aging||typeof raw.aging!=="object"||Array.isArray(raw.aging))throw Error("Invalid aging");
+   cfg.aging=invertAge(raw.aging);
+ }
+ return cfg;
+}
+function physical(config){
+ const cfg={...config,device:{...flip(config.device),channel:"p"}};
+ if(cfg.aging)cfg.aging=invertAge(cfg.aging);
+ return cfg;
+}
+function reflectTransient(r,rows){
+ if(!r)return;
+ for(const v of Object.values(r.ports))opposite(v,["dc_mA","peak_mA","last_mA","Q_fC","transport_fC",
+   "displacement_fC","gain","readPeak_mA","readQ_fC","readLast_mA"]);
+ opposite(r.circuit,["supply_V","peak_mV","supply_fC","final_mV"]);
+ exchange(r,"maxExcessH","maxExcessN");exchange(r,"minExcessH","minExcessN");exchange(r,"finalH","finalN");
+ for(const k of ["Out","Loss","Error"])exchange(r.balance,"n"+k,"p"+k);
+ opposite(r.balance,["sumQ_fC"]);
+ if(r.cycles)for(const v of r.cycles){
+   opposite(v,["peak_mA","readPeak_mA","final_mA","QD_fC","total_fC"]);
+   v.beforeN=v.beforeH;v.afterN=v.afterH;delete v.beforeH;delete v.afterH;
+ }
+ const keys=["surface_mV","bodySignal_mV","kcl_mA","gauss_fC","load_mV","supply_mA"];
+ for(const k of "SDGB")keys.push("dI"+k+"_mA","read"+k+"_mA","Q"+k+"_fC","transport"+k+"_mA","disp"+k+"_mA");
+ for(const row of rows){
+   opposite(row,keys);exchange(row,"excess_e","excess_h");
+   exchange(row,"nLoss","pLoss");exchange(row,"nOut","pOut");
+ }
+}
+function convert(result){
+ result.config=physical(result.config);
+ const {dc,transient,post,aging}=result.report;
+ if(dc){
+   dc.current_mA=dc.current_mA.map(v=>-v);dc.charge_fC=dc.charge_fC.map(v=>-v);
+   opposite(dc,["surface_V","kcl_mA","gauss_fC"]);
+ }
+ reflectTransient(transient,result.trace);
+ reflectTransient(post,result.post);
+ if(aging){
+   opposite(aging,["shift_mV","before_mA","after_mA","criterion_mA","oxideSheet_cm2"]);
+   for(const v of [aging.before,aging.after])opposite(v,["threshold_V","at_V","low_mA","high_mA"]);
+   for(const v of [...result.transfer,...result.output])opposite(v,["gate_V","drain_V","before_mA","after_mA","delta_mA"]);
+ }
+ for(const v of result.fields){
+   opposite(v,["potential_V","peakPhi_mV","doping_cm3"]);
+   exchange(v,"n_cm3","p_cm3");
+   if("peakDn_cm3" in v)exchange(v,"peakDn_cm3","peakDp_cm3");
+ }
+ return result;
+}
+module.exports={dual,physical,convert};
+
+},
+"src/focus.js":function(module,require){
+"use strict";
+// Optical depth targeting. The objective uses generated pairs in Si, never
+// an assumed write/no-write label. Rectangular FV intersections are weighted.
+const J=require("./junction.js"),I=require("./illumination.js"),M=require("./mos2d.js");
+function profile(g,p,opt,target){
+ let total=0,sum=0,inside=0,peak=0,peak_nm=null;
+ const rows=[];
+ for(let j=0;j<g.nz;j++){
+   let number=0,energy=0,maximum=0,two=0;
+   for(let i=0;i<g.nx;i++){
+     const a=i*g.nz+j,v=p.width_um*g.area[a];
+     number+=opt.pairs[a]*v;energy+=opt.dose[a]*v*.001;
+     for(let k=2;k<5;k++)two+=opt.density[k][a]*v;
+     maximum=Math.max(maximum,opt.pairs[a]);
+   }
+   const lo=g.Z[j],hi=g.Z[j+1];
+   const cut=Math.max(0,Math.min(hi,target.bottom_nm)-Math.max(lo,target.top_nm))/g.dz[j];
+   const amount=number/g.dz[j];
+   if(amount>peak){peak=amount;peak_nm=g.z[j]}
+   inside+=cut*number;sum+=g.z[j]*number;total+=number;
+   rows.push({z_nm:g.z[j],dz_nm:g.dz[j],pairs:number,pairs_nm:amount,tpa:two,targetPairs:cut*number,
+     cumulative:total,peak_cm3:maximum*1e18,energy_fJ:energy});
+ }
+ function depth(f){
+   let count=0;
+   for(let i=0;i<rows.length;i++){
+     const n=rows[i].pairs;
+     if(n&&count+n>=f*total)return g.Z[i]+g.dz[i]*(f*total-count)/n;
+     count+=n;
+   }
+   return null;
+ }
+ return {rows,stats:{total,inside,share:total?inside/total:null,center_nm:total?sum/total:null,peak_nm,
+   z10_nm:depth(.1),z50_nm:depth(.5),z90_nm:depth(.9)}};
+}
+function scan(raw){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid focus study");
+ const {target,...rest}=raw;
+ if(Object.hasOwn(rest,"mode"))throw Error("Mode is implicit for focus");
+ const config=M.settings({...rest,mode:"optics"});
+ const {device:p,light:l}=config;
+ const g=J.makeGrid(p),t=J.checked(target,{top_nm:0,bottom_nm:10,from_um:-2,to_um:2,samples:17,
+   jitter_um:0,metric:"share",which:"first"},{top_nm:[0,1e4],bottom_nm:[.1,1e4],from_um:[-1500,1500],
+   to_um:[-1500,1500],samples:[2,501],jitter_um:[0,500]},
+   {metric:["share","inside"],which:["first","second","both"]},"target");
+ if(t.top_nm>=t.bottom_nm||t.bottom_nm>g.thickness||t.from_um>=t.to_um||!Number.isInteger(t.samples)||
+    (t.which!=="first"&&!l.second))throw Error("Invalid target depth, pulse or grid");
+ const points=[],memo=new Map();
+ function at(z){
+   const key=z.toPrecision(14);
+   if(memo.has(key))return memo.get(key);
+   const v={...l};
+   if(t.which!=="second")v.focus_um=z;
+   if(t.which!=="first")v.second={...l.second,focus_um:t.which==="second"?z:l.second.focus_um+(z-l.focus_um)};
+   const light=I.settings(v);
+   const opt=I.illuminate(p,g,light);
+   const {stats,rows}=profile(g,p,opt,t);
+   const flags=M.diagnose({...config,light},opt.report);
+   const valid=stats.total>1e-8&&!flags.some(k=>k==="CHECK_STRONG_FIELD"||k==="FOCUS_OUTSIDE_PROPAGATING_CONE");
+   const result={stats,rows,valid,flags,light};
+   memo.set(key,result);return result;
+ }
+ let best=null,depth=[],chosen=null;
+ for(let j=0;j<t.samples;j++){
+   const focus_um=t.from_um+(t.to_um-t.from_um)*j/(t.samples-1),value=at(focus_um);
+   const sides=t.jitter_um?[value,at(focus_um-t.jitter_um),at(focus_um+t.jitter_um)]:[value];
+   const valid=sides.every(v=>v.valid);
+   const worst=valid?Math.min(...sides.map(v=>v.stats[t.metric])):null;
+   const entry={focus_um,...value.stats,valid:+valid,worst,flags:[...new Set(sides.flatMap(v=>v.flags))].join("|")};
+   points.push(entry);
+   if(valid&&(!best||worst>best.worst)){
+     best=entry;depth=value.rows;chosen=value.light;
+   }
+ }
+ return {summary:{device:p,light:l,target:t,best,chosen,valid:points.filter(v=>v.valid).length},points,depth};
+}
+module.exports={profile,scan};
+
+},
+"src/objective.js":function(module,require){
+"use strict";
+// Vector angular spectrum for an ideal corrected Gaussian pupil.
+// The incident electric field is normalized by normal Poynting flux.
+// Lengths for Bessel kernels are in µm. Transfer-matrix distances are nm.
+const L=require("./physics.js"),{rule}=require("./screening.js"),{bessel}=require("./causal.js");
+const {pi,vec}=L;
+function frequencies(l,v){
+ if(l.spectralNodes===1)return [{wavelength:l.lambda_nm,weight:1}];
+ const center=L.c*1e-3/l.lambda_nm;
+ const width=2*Math.LN2/(pi*v.fwhm_ps);
+ const samples=rule(l.spectralNodes,4).map(({x,weight})=>{
+   const wavelength=L.c*1e-3/(center+(x-2)*width);
+   if(wavelength<400||wavelength>2100)throw Error("Pulse spectrum outside optical data");
+   return {wavelength,weight:weight*Math.exp(-4*Math.LN2*(x-2)**2)};
+ });
+ const total=samples.reduce((s,v)=>s+v.weight,0);
+ for(const v of samples)v.weight/=total;
+ return samples;
+}
+function interpolate(v,x){
+ const i=Math.floor(x),u=x-i;
+ const a=v[i?i-1:1],b=v[i],c=v[i+1],d=v[i+2];
+ return b+.5*u*(c-a+u*(2*a-5*b+4*c-d+u*(3*(b-c)+d-a)));
+}
+function pupil(p,g,l,v,o,transfer){
+ if(v.shape!=="gauss")throw Error("Vector pupil needs a Gaussian beam");
+ const front=l.side==="front";
+ const reach=Math.hypot(.001*g.X[g.nx]+Math.abs(v.offset_um),.5*p.width_um);
+ const dr=l.lambda_nm*.001/(l.radialSamples*l.pupilNA);
+ const nr=Math.ceil(reach/dr)+4;
+ if(nr>1500)throw Error("Vector pupil requires a smaller cross-section");
+ const fill=2*pi*l.pupilNA*v.waist_um/(l.lambda_nm*.001);
+ const arm=front?v.focus_um*1e3:g.thickness-v.focus_um*1e3;
+ const spectra=frequencies(l,v);
+ let reflection=0,transmission=0,orders=0;
+ const setup=spectra.map(({wavelength,weight})=>{
+   const k=2*pi*1e3/wavelength;
+   const source=L.optical({...L.preset("mos1550"),lambda:wavelength,alpha:l.alpha_cm,beta:l.beta_cm_GW});
+   const info={n:source.n,alpha:source.alpha/100};
+   const na=l.pupilNA;
+   const maxFrequency=k*na*reach+k*Math.abs(arm)*.001*na*na/source.n;
+   const nodes=Math.max(l.angleOrder,Math.ceil(maxFrequency*.7),Math.ceil(k*na*v.waist_um));
+   if(nodes>128)throw Error("Vector pupil angular quadrature out of range");
+   orders=Math.max(nodes,orders);
+   let norm=0,R=0,T=0;
+   const modes=rule(nodes,na).map(({x:u,weight:w})=>{
+     const angle={...l,lambda_nm:wavelength};
+     const s=transfer(p,g,angle,info,u,false),m=transfer(p,g,angle,info,u,true);
+     const ct=Math.sqrt(1-(u/s.n0)**2),q=k*u;
+     const env=Math.exp(-.25*(q*v.waist_um)**2);
+     const dq=k*w*q/(2*pi);
+     const energy=dq*ct*env*env;
+     norm+=energy;R+=energy*(m.R+s.R)*.5;T+=energy*(m.T+s.T)*.5;
+     const phase=-k*.001*(s.kz*arm+s.pre)+2*pi*l.sphericalWaves*(u/na)**4;
+     const amp=dq*env;
+     const basis=vec(3*nr);
+     for(let j=0;j<nr;j++)basis.set(bessel(q*dr*j),3*j);
+     return {s,m,ct,basis,a:amp*Math.cos(phase),b:amp*Math.sin(phase)};
+   });
+   reflection+=weight*R/norm;transmission+=weight*T/norm;
+   return {modes,scale:weight*source.n/((front?1:source.n)*norm)};
+ });
+ const factor=v.energy_pJ*1e-4*o.eff;
+ const pol=l.polarization==="x"?1:l.polarization==="y"?-1:0;
+ const average=vec(nr),difference=vec(nr),sum=vec(6*nr);
+ function slice(z){
+   average.fill(0);difference.fill(0);
+   for(const {modes,scale} of setup){
+     sum.fill(0);
+     for(const {s,m,ct,basis,a,b} of modes){
+       const S=s.components(z).horizontal,M=m.components(z),P=M.horizontal,Z=M.vertical;
+       const real0=.5*(S[0]+ct*P[0]),imag0=.5*(S[1]+ct*P[1]);
+       const real2=.5*(S[0]-ct*P[0]),imag2=.5*(S[1]-ct*P[1]);
+       const ar=a*real0-b*imag0,ai=a*imag0+b*real0;
+       const br=a*real2-b*imag2,bi=a*imag2+b*real2;
+       // The common phase i of the longitudinal component cancels in |E|².
+       const cr=ct*(a*Z[0]-b*Z[1]),ci=ct*(a*Z[1]+b*Z[0]);
+       for(let j=0;j<nr;j++){
+         const h=3*j,r=6*j;
+         sum[r]+=ar*basis[h];sum[r+1]+=ai*basis[h];
+         sum[r+2]+=br*basis[h+2];sum[r+3]+=bi*basis[h+2];
+         sum[r+4]+=cr*basis[h+1];sum[r+5]+=ci*basis[h+1];
+       }
+     }
+     for(let j=0;j<nr;j++){
+       const i=6*j;
+       const long=.5*(sum[i+4]**2+sum[i+5]**2);
+       average[j]+=scale*(sum[i]**2+sum[i+1]**2+sum[i+2]**2+sum[i+3]**2+long);
+       difference[j]+=pol*scale*(2*(sum[i]*sum[i+2]+sum[i+1]*sum[i+3])+long);
+     }
+   }
+   let bound=0;
+   for(let j=0;j<nr;j++)bound=Math.max(bound,average[j]+Math.abs(difference[j]));
+   function at(x,y){
+     const u=x*x+y*y,index=Math.sqrt(u)/dr;
+     return factor*Math.max(0,interpolate(average,index)+(u&&pol?(x*x-y*y)/u*interpolate(difference,index):0));
+   }
+   return {extent:reach+dr,w:v.waist_um,f:factor*bound,at};
+ }
+ return {slice,fluence:factor,limit:reach/v.waist_um,disk:false,na:l.pupilNA,
+   zr:pi*o.n*v.waist_um**2/(l.lambda_nm*.001),
+   optics:{reflection,transmission,orders,nr,dr_um:dr,edgeAmplitude:Math.exp(-fill*fill/4),spectralNodes:spectra.length}};
+}
+module.exports={frequencies,pupil,interpolate};
+
+},
 "tools/wang-analysis.cjs":function(module,require){
 "use strict";
 const L=require("../src/physics.js"),S=globalThis.SiFront;
@@ -4561,7 +6247,12 @@ function input(file){
 function main(args){
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.16 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.17 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs mos2d examples/soi37.json output/soi",
+     "node MOS-Solve.cjs mos2d examples/bulk37.json output/bulk",
+     "node MOS-Solve.cjs setfit examples/teng37.json output/fit",
+     "node MOS-Solve.cjs shots examples/shots37.json output/shots",
+     "node MOS-Solve.cjs focus examples/focus37.json output/optics",
      "node MOS-Solve.cjs bands examples/bands36.json output/bands",
      "node MOS-Solve.cjs field examples/field36.json output/pair",
      "node MOS-Solve.cjs plasma examples/plasma35.json output/plasma",
@@ -4576,11 +6267,28 @@ function main(args){
    return;
  }
  const [mode,file,out]=args;
- if(!["device","record","memory","field","train","plasma","bands"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
+ if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
- if(mode==="device"){
+ if(mode==="mos2d"){
+   const M=require("../src/mos2d.js"),r=M.simulate(settings);
+   summary={...r.report,parameters:r.config};
+   tables={metrics:[M.metrics(r)]};
+   for(const k of ["trace","fields","transfer","output"])if(r[k].length)tables[k]=r[k];
+   if(r.report.transient?.cycles)tables.cycles=r.report.transient.cycles;
+   if(r.post?.length)tables.post=r.post;
+ }else if(mode==="focus"){
+   const r=require("../src/focus.js").scan(settings);
+   summary=r.summary;tables={scan:r.points};
+   if(r.depth.length)tables.depth=r.depth;
+ }else if(mode==="shots"){
+   const r=require("../src/ensemble.js").ensemble(settings,(i,n)=>{if(i%10===0)console.error("CPU",i,"/",n)});
+   summary=r.summary;tables={shots:r.samples};
+ }else if(mode==="setfit"){
+   const result=require("../src/setfit.js").fit(settings);
+   summary=result.summary;tables={fit:result.curve};
+ }else if(mode==="device"){
    if(settings.format!=="MOS-Studio/2"||!settings.params)throw Error("Ожидается проект MOS-Studio/2");
    const p={...L.preset(settings.params.type),...settings.params};
    const result=X.run(p);

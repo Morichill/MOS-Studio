@@ -1,0 +1,30 @@
+{
+  "device": {
+    "stack": "soi",
+    "gate_nm": 600,
+    "width_um": 3,
+    "gate_V": 0.55,
+    "drain_V": 0.5
+  },
+  "light": {
+    "side": "back",
+    "lambda_nm": 1550,
+    "energy_pJ": 35,
+    "fwhm_ps": 0.43,
+    "waist_um": 1.63,
+    "focus_um": 0.06
+  },
+  "time": {
+    "tail_ps": 10000,
+    "bandwidth_GHz": 20
+  },
+  "aging": {
+    "pulses": 1000000,
+    "volumeFraction": 0.0001,
+    "interfaceFraction": 0.001,
+    "testPulse": true
+  },
+  "heat": {
+    "source": "excess"
+  }
+}

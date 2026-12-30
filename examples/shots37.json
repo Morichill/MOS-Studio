@@ -1,0 +1,13 @@
+{
+  "device": {
+    "stack": "soi",
+    "nx": 10,
+    "access": 3,
+    "nz": 8
+  },
+  "light": {
+    "energy_pJ": 10
+  },
+  "shots": 32,
+  "first": 1
+}

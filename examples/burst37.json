@@ -1,0 +1,19 @@
+{
+  "device": {
+    "stack": "soi",
+    "nx": 14,
+    "nz": 12,
+    "access": 4
+  },
+  "light": {
+    "energy_pJ": 35
+  },
+  "time": {
+    "cycles": 8,
+    "period_ps": 10000,
+    "tail_ps": 9997.42,
+    "samples": 6,
+    "growth": 1.24,
+    "detail": "trace"
+  }
+}

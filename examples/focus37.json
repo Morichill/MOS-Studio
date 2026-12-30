@@ -1,0 +1,19 @@
+{
+  "device": {
+    "stack": "soi",
+    "nz": 32
+  },
+  "light": {
+    "waist_um": 0.85,
+    "energy_pJ": 35
+  },
+  "target": {
+    "top_nm": 40,
+    "bottom_nm": 80,
+    "from_um": -2,
+    "to_um": 2,
+    "samples": 17,
+    "jitter_um": 0.25,
+    "metric": "inside"
+  }
+}

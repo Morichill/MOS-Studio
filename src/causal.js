@@ -625,6 +625,6 @@ function refine(p,pilot){
  }
  return marks;
 }
-root.CausalPump={refine,layout,fullRings,guardQueue,clock,pupilPhase,pulseBandwidth,chirpPhase,launch,surfaceLaunch,diffraction,padeDiffraction,radialLink,slab,make};
+root.CausalPump={bessel,refine,layout,fullRings,guardQueue,clock,pupilPhase,pulseBandwidth,chirpPhase,launch,surfaceLaunch,diffraction,padeDiffraction,radialLink,slab,make};
 if(typeof module!=="undefined")module.exports=root.CausalPump;
 })(globalThis);

@@ -17,7 +17,12 @@ function input(file){
 function main(args){
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.16 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.17 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs mos2d examples/soi37.json output/soi",
+     "node MOS-Solve.cjs mos2d examples/bulk37.json output/bulk",
+     "node MOS-Solve.cjs setfit examples/teng37.json output/fit",
+     "node MOS-Solve.cjs shots examples/shots37.json output/shots",
+     "node MOS-Solve.cjs focus examples/focus37.json output/optics",
      "node MOS-Solve.cjs bands examples/bands36.json output/bands",
      "node MOS-Solve.cjs field examples/field36.json output/pair",
      "node MOS-Solve.cjs plasma examples/plasma35.json output/plasma",
@@ -32,11 +37,28 @@ function main(args){
    return;
  }
  const [mode,file,out]=args;
- if(!["device","record","memory","field","train","plasma","bands"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
+ if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
- if(mode==="device"){
+ if(mode==="mos2d"){
+   const M=require("../src/mos2d.js"),r=M.simulate(settings);
+   summary={...r.report,parameters:r.config};
+   tables={metrics:[M.metrics(r)]};
+   for(const k of ["trace","fields","transfer","output"])if(r[k].length)tables[k]=r[k];
+   if(r.report.transient?.cycles)tables.cycles=r.report.transient.cycles;
+   if(r.post?.length)tables.post=r.post;
+ }else if(mode==="focus"){
+   const r=require("../src/focus.js").scan(settings);
+   summary=r.summary;tables={scan:r.points};
+   if(r.depth.length)tables.depth=r.depth;
+ }else if(mode==="shots"){
+   const r=require("../src/ensemble.js").ensemble(settings,(i,n)=>{if(i%10===0)console.error("CPU",i,"/",n)});
+   summary=r.summary;tables={shots:r.samples};
+ }else if(mode==="setfit"){
+   const result=require("../src/setfit.js").fit(settings);
+   summary=result.summary;tables={fit:result.curve};
+ }else if(mode==="device"){
    if(settings.format!=="MOS-Studio/2"||!settings.params)throw Error("Ожидается проект MOS-Studio/2");
    const p={...L.preset(settings.params.type),...settings.params};
    const result=X.run(p);

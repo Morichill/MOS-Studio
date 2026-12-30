@@ -1,0 +1,23 @@
+{
+  "device": {
+    "stack": "soi"
+  },
+  "light": {
+    "energy_pJ": 20,
+    "fwhm_ps": 0.2,
+    "offset_um": -0.2,
+    "focus_um": 0.1,
+    "delay_ps": 20,
+    "second": {
+      "energy_pJ": 35,
+      "fwhm_ps": 1,
+      "offset_um": 0.2,
+      "waist_um": 1.2,
+      "focus_um": 0.35
+    }
+  },
+  "time": {
+    "resistance_ohm": 50,
+    "capacitance_fF": 300
+  }
+}
