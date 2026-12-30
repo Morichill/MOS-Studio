@@ -3,6 +3,7 @@
 "use strict";
 const L=root.Laser||require("./physics.js"),D=root.Device||require("./device.js");
 const {q,pi,vec,clip,sq}=L;
+const localization=root.Localization||require("./localization.js");
 // Finite-thickness, undepleted Gaussian limit. Integrate only active Si
 // slabs (a transparent BOX contributes neither pairs nor optical path change).
 function weakTPA({p,b,g,generated}){
@@ -183,7 +184,15 @@ function summary(r){
  }
  if(r.pair?.causal){
    const m=r.pair.causal;
-   Object.assign(s,{pumpFull:m.full,pumpInput:m.inputModel,pumpDiffraction:p.pumpDiffraction,pumpRadial4:p.pumpRadial4,pumpRadius_um:m.radius_um,...(m.radialMesh||{}),pumpMinDz_nm:m.minDz_nm,pumpMaxDz_nm:m.maxDz_nm,pumpAdaptive:p.pumpAdapt,pumpMarked:m.marked,pumpVector:p.vectorPump,pumpZCells:m.nz,
+   if(m.full){
+     const heat=localization.localize(r.g,r.field.tMax);
+     const dose=localization.localize(r.g,r.field.absorbed);
+     Object.assign(s,{opticalTicks:p.opticalTicks,drudeZero_cm3:m.drudeZero_cm3,
+       drudeFraction:k.nMax.peak/m.drudeZero_cm3,heatCenter_um:heat.center_um,heatQ10_um:heat.q10_um,
+       heatQ50_um:heat.q50_um,heatQ90_um:heat.q90_um,coreAbs_nJ:dose.integral*1e15,
+       coreCenter_um:dose.center_um,coreQ50_um:dose.q50_um,Hratio:k.enthalpy.peak/r.fusion.onset});
+   }
+   Object.assign(s,{pumpFull:m.full,pumpInput:m.inputModel,pumpDiffraction:p.pumpDiffraction,pumpRadial4:p.pumpRadial4,pumpPade:p.pumpPade,pumpRadius_um:m.radius_um,...(m.radialMesh||{}),pumpMinDz_nm:m.minDz_nm,pumpMaxDz_nm:m.maxDz_nm,pumpAdaptive:p.pumpAdapt,pumpMarked:m.marked,pumpVector:p.vectorPump,pumpZCells:m.nz,
      pumpRCells:m.nr,pumpStep_fs:m.dt_fs,pumpLeft_um:m.left_um,pumpRight_um:m.right_um,
      ...(m.source?{chirpA:p.chirpA,chirpB:p.chirpB,collarA:p.collarA,collarB:p.collarB,
        sphericalA:p.sphericalA,sphericalB:p.sphericalB,transformA_ps:m.source.A.width0,transformB_ps:m.source.B.width0,

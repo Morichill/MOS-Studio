@@ -7,6 +7,26 @@ function model(params={}){
  return {...L.preset("wangFull"),energy:.01,energyB:.02,widthB:.4,delayB:.1,tail:3,
    focus:6,focusB:6,probeZ:6,depth:13,pumpSpan:3,...params};
 }
+test("A decimal window ends on its intended cell face without rounding down one cell",()=>{
+ const p={...L.preset("wangPupil"),pumpSpan:19.2};
+ for(const gridZ of [1,2,3,4]){
+   const q={...p,gridZ},g=L.mesh(q,L.beam(q));
+   assert.ok(Math.abs(g.pump.right*1e6-319.2)<1e-10);
+ }
+ const partial={...p,pumpSpan:19.19};
+ assert.ok(Math.abs(L.mesh(partial,L.beam(partial)).pump.right*1e6-318.8)<1e-10);
+});
+
+test("Cached pupil quadrature is independent of launch plane, collar and aperture order",()=>{
+ const p=model({pumpLaunch:"surface"}),b=L.beam(p),g=L.mesh(p,b);
+ const launch=(params,z,mesh)=>C.launch(params,b,mesh,p.focus*1e-6,b.waist,true,z,true);
+ const first=launch(p,0,g);
+ const altered={...p,collarA:.91,sphericalA:.25};
+ assert.deepEqual(launch(altered,2e-6,g),launch(altered,2e-6,{...g}));
+ const other={...p,pupilNA:p.pupilNA*.95};
+ assert.deepEqual(launch(other,2e-6,g),launch(other,2e-6,{...g}));
+ assert.deepEqual(launch(p,0,g),first);
+});
 
 test("Surface-to-focus pump generates carriers and heat before the old handoff",()=>{
  const r=X.run(model()),{g,p,pair}=r;
@@ -15,6 +35,9 @@ test("Surface-to-focus pump generates carriers and heat before the old handoff",
  assert.equal(pair.upstream,undefined);
  assert.ok(Math.abs(g.readDepth-p.photoDepth*1e-6)<1e-15);
  assert.ok(pair.causal.right_um>p.focus&&pair.causal.radius_um>p.pumpRadius);
+ const diagnostic=X.summary(r);
+ assert.ok(Math.abs(diagnostic.drudeZero_cm3/1.07054e21-1)<1e-5);
+ assert.equal(diagnostic.drudeFraction,r.peaks.nMax.peak/diagnostic.drudeZero_cm3);
  let absorbed=0,carriers=0,temperature=0;
  for(let i=0;i<g.nz&&g.z[i]<(p.focus-p.pumpSpan)*1e-6;i++){
    for(let j=0;j<g.nr;j++){
@@ -164,8 +187,9 @@ test("The Gaussian chirp preserves injected pulse energy and reports signed GDD"
  assert.ok(Math.abs(C.chirpPhase(.2,.4,-12)+C.chirpPhase(.2,.4,12))<1e-14);
 });
 
-test("The outer-ring dispersion correction is unitary and reversible",()=>{
- const p=model({pumpRadial4:true,pumpDiffraction:2}),b=L.beam(p),g=L.mesh(p,b);
+for(const method of [{pumpRadial4:true},{pumpRadial4:true,pumpPade:true},{pumpRadial4:false,pumpPade:true}]){
+test("Radial link is unitary and reversible "+JSON.stringify(method),()=>{
+ const p=model({...method,pumpDiffraction:2}),b=L.beam(p),g=L.mesh(p,b);
  const k=2*Math.PI*b.n/(p.lambda*1e-9),distance=3.2e-6;
  for(let m=0;m<3;m++){
    const re=Float64Array.from(g.radius,r=>Math.sin(1e6*r)),im=Float64Array.from(g.radius,r=>Math.cos(1.3e6*r));
@@ -180,6 +204,7 @@ test("The outer-ring dispersion correction is unitary and reversible",()=>{
    }
  }
 });
+}
 
 test("A chirped aberrated input transports both arms through the normal entry point",()=>{
  const p=model({energy:.05,energyB:.07,width:.2,widthB:.35,chirpB:-3,collarA:.9,sphericalB:.1,pumpRadial4:true,pumpLaunch:"surface"});
@@ -193,4 +218,51 @@ test("A chirped aberrated input transports both arms through the normal entry po
 test("The envelope clock rejects an aliased source chirp",()=>{
  const p=model({chirpA:200}),b=L.beam(p),g=L.mesh(p,b);
  assert.throws(()=>C.clock(p,b,g,L.timeline(p,b)),/Фаза чирпа недоразрешена/);
+});
+
+test("Optical subcycling changes the optical clock independently of the material and mesh",()=>{
+ const a=model({opticalTicks:1}),b={...a,opticalTicks:2};
+ const coarse=X.run(a),fine=X.run(b);
+ assert.deepEqual(coarse.g.Z,fine.g.Z);
+ assert.deepEqual(coarse.g.R,fine.g.R);
+ assert.deepEqual(coarse.signal.map(v=>v.t),fine.signal.map(v=>v.t));
+ assert.equal(coarse.pair.causal.dt_fs,2*fine.pair.causal.dt_fs);
+ assert.ok(Math.max(...Object.values(fine.check))<1e-8);
+ assert.ok(Math.abs(coarse.absorbed/fine.absorbed-1)<.01);
+ const row=X.summary(fine);
+ assert.ok(row.heatQ10_um<=row.heatQ50_um&&row.heatQ50_um<=row.heatQ90_um);
+ assert.ok(row.coreAbs_nJ<=row.absorbed_nJ);
+ for(const opticalTicks of [0,1.5,5,NaN])assert.throws(()=>L.validate({...a,opticalTicks}));
+});
+test("A finer optical clock preserves the reflector round trip",()=>{
+ for(const opticalTicks of [1,2,4]){
+   const p=model({opticalTicks,energyB:0,kerr:0,beta:0,alpha:0,vectorPump:false});
+   const b=L.beam(p),g=L.mesh(p,b),tick=g.pump.tick*1e12;
+   const time={ts:Array.from({length:Math.ceil(.4/tick)},(_,i)=>-.4+i*tick)};
+   const solver=C.make(p,b,g,time),density=L.vec(g.k),empty=L.vec(g.k);
+   const i=6;
+   density.fill(2e26,i*g.nr,(i+1)*g.nr);
+   const expected=Math.round(2*(g.z[i]-g.z[0])*b.n/L.c/g.pump.tick);
+   let first=-1;
+   for(let j=1;j<time.ts.length;j++){
+     solver.step(j,g.pump.tick,density,L.vec(g.k),L.vec(g.k),L.vec(g.k),empty);
+     if(solver.returned().returnA>0){first=j;break}
+   }
+   assert.equal(first,expected+1);
+ }
+});
+
+test("Padé [2/2] converges at fourth order in a two-ring eigenmode",()=>{
+ // For m=0 and edges 0,1,2, the symmetric radial matrix has eigenvalues 0 and -8/3.
+ const g={nr:2,area:[Math.PI,3*Math.PI],radius:[.5,1.5],R:[0,1,2],fullRadial:{}};
+ const p={fullPump:true,pumpPade:true,pumpRadial4:false,pumpDiffraction:1};
+ function error(count){
+   const h=1/count,k=1;
+   const move=C.radialLink(p,g,0,h,k,h);
+   const re=new Float64Array([Math.sqrt(3)/2,-.5]),im=new Float64Array(2);
+   for(let i=0;i<count;i++)move(re,im,0);
+   return Math.hypot(re[1]+.5*Math.cos(-1/3),im[1]+.5*Math.sin(-1/3));
+ }
+ const e4=error(4),e8=error(8);
+ assert.ok(e4/e8>15.8&&e4/e8<16.1);
 });

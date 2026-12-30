@@ -3,7 +3,7 @@ const mapLabels={absorbed:["Поглощённая энергия","Дж/см³"
 const extraPairMaps={doseA:["Энергия от A","Дж/см³","Uₐ"],doseB:["Энергия от B","Дж/см³","Uᵦ"],crossBA:["Поглощение B на плазме A","Дж/см³","Uᵦ←ₐ"],crossAB:["Поглощение A на плазме B","Дж/см³","Uₐ←ᵦ"]};
 Object.assign(mapLabels,{amorphous:["Аморфная доля к концу окна","доля","a"],crystal:["Кристаллическая доля","доля","c"],undecided:["Неопределённая доля","доля","u"],frontSpeed:["Пик оценки скорости фронта","м/с","v"],hotPeak:["Пик избыточной энергии","Дж/см³","Uₑ"],fluxHeat:["Тепло релаксации","Дж/см³","Qₑ"],backWave:["Локальное |E⁻/E⁺|², пик","отношение","ρ"],backShare:["Доля встречной мощности, пик","доля","ρ"]});
 Object.assign(mapLabels,extraPairMaps,{enthalpy:["Пиковая энтальпия","Дж/см³","Hₘ"],melt:["Макс. доля расплава","доля","fₘ"],liquid:["Остаток расплава","доля","fₑ"],resolid:["Затвердевшая доля","доля","Δf"],liquidTime:["Интеграл доли жидкости","пс","∫f dt"]});
-const tabNames={silicon:"МОП и объёмный кремний",lab:"Калибровка и проверка по публикациям",map:"Распределение по глубине",beam:"Оптика и энергия импульса",response:"Переходный процесс",iv:"Вольт-амперные характеристики",material:"Остаточные изменения",series:"Серии расчётов",test:"Проверка расчёта"};
+const tabNames={radiation:"Лазер и ионизирующее излучение",silicon:"МОП и объёмный кремний",lab:"Калибровка и проверка по публикациям",map:"Распределение по глубине",beam:"Оптика и энергия импульса",response:"Переходный процесс",iv:"Вольт-амперные характеристики",material:"Остаточные изменения",series:"Серии расчётов",test:"Проверка расчёта"};
 const panel=html=>$("panel").innerHTML=html;
 const card=(title,body,tools="")=>'<section class="card"><div class="cardhead"><h2>'+title+'</h2>'+tools+'</div>'+body+'</section>';
 const chart=(id,title,tools="",desc="")=>card(title,'<div class="plot" id="'+id+'"></div>'+note(desc),tools);
@@ -57,12 +57,13 @@ function draw(){
  document.querySelectorAll("[data-tab]").forEach(v=>v.classList.toggle("active",v.dataset.tab===tab));
  $("state").textContent=r.g.nr+" × "+r.g.nz+" ячеек · "+(r.signal.length-1)+" шагов · "+fmt(r.ms/1000,3)+" с";
  status();
- ({silicon:siliconPanel,lab:labPanel,map:mapPanel,beam:beamPanel,response:responsePanel,iv:ivPanel,material:materialPanel,series:seriesPanel,test:testPanel})[tab](r);
+ ({radiation:radiationPanel,silicon:siliconPanel,lab:labPanel,map:mapPanel,beam:beamPanel,response:responsePanel,iv:ivPanel,material:materialPanel,series:seriesPanel,test:testPanel})[tab](r);
  document.querySelectorAll("[data-job]").forEach(v=>v.disabled=!!worker);
 }
 function exportRows(){
  const r=current;
  switch(tab){
+ case "radiation":return radiationRows;
  case "lab":return labRows;
  case "silicon":return siliconRows;
  case "map":return X.axial(r,view.r);

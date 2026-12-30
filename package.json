@@ -1,6 +1,6 @@
 {
   "name": "mos-studio",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "private": true,
   "description": "Offline numerical experiments on laser response of silicon nMOS, HEMT and IGBT devices",
   "license": "UNLICENSED",
@@ -10,7 +10,9 @@
   "scripts": {
     "build": "node tools/build.cjs",
     "test": "node --test tests/*.test.cjs",
-    "test:ui": "node tests/ui.cjs && node tests/revision-ui.cjs && node tests/mos-ui.cjs && node tests/pair-ui.cjs && node tests/front-ui.cjs && node tests/kinetic-ui.cjs && node tests/grid-ui.cjs && node tests/causal-ui.cjs && node tests/prefocus-ui.cjs && node tests/fullpump-ui.cjs",
+    "test:ui": "node tests/ui.cjs && node tests/revision-ui.cjs && node tests/mos-ui.cjs && node tests/pair-ui.cjs && node tests/front-ui.cjs && node tests/kinetic-ui.cjs && node tests/grid-ui.cjs && node tests/causal-ui.cjs && node tests/prefocus-ui.cjs && node tests/fullpump-ui.cjs && node tests/radiation-ui.cjs",
+    "study:strong": "node tools/study32-linear.cjs && node tools/study32.cjs",
+    "study:radiation": "node tools/study-radiation.cjs",
     "study": "node tools/study22.cjs && node tools/study23.cjs && node tools/study24.cjs && node tools/study25.cjs",
     "study:full": "node tools/study29.cjs base && node tools/study29.cjs window && node tools/study29.cjs mesh && node tools/study29.cjs weak && node tools/study29.cjs deepWeak && node tools/study29.cjs controls && node tools/study29.cjs reference",
     "study:pupil": "node tools/study31-linear.cjs && node tools/study31.cjs weak && node tools/study31.cjs positive && node tools/study31.cjs corrected && node tools/study31.cjs pupil && node tools/study31.cjs delay && node tools/study31.cjs delayFine",

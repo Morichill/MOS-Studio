@@ -6,6 +6,7 @@ const choices={shape:{gauss:"Гаусс",ring:"Кольцо LG₀¹",inverse:"А
  source:{front:"От затвора",back:"С тыла"},focusMode:{waist:"Радиус w₀",na:"Апертура NA"},stack:{soi:"Кремний на изоляторе",bulk:"Объёмный кремний"},
  recombBase:{srh:"SRH и слой",abc:"SRH, слой, B и Оже при p ≈ n"},
  pumpLaunch:{focus:"Из фокальной плоскости",surface:"Угловой спектр на поверхности"},
+ pumpPade:{true:"Паде [2/2] · четвёртый порядок",false:"Кранк — Николсон · второй порядок"},
  pumpRadial4:{true:"Поправка дисперсии внешних колец",false:"Стандартная разность"},
  fullPump:{true:"Единая область от поверхности",false:"Двунаправленное окно вокруг фокусов"},
  surfacePump:{true:"От поверхности кремния",false:"Заданный угловой спектр на порте"},
@@ -54,7 +55,7 @@ function fields(reset=false){
      hint("Доля 1 полностью компенсирует сферическую аберрацию плоской границы. FWHM задаётся после растяжения. Отрицательный C соответствует отрицательной GDD.")):"")+
    group("Плазма между пиками","bolt",sel("pairLaw","Оптика и распад")+(wang?num("gammaPair","Распад γ","см³/с")+num("ionShare","Доля на ионизацию","0…1")+hint("γ по рис. S4-1. Эта модель заменяет оптические A, B, C и σ свободных носителей. Эффективность вторичной ионизации — параметр сценария."):""))+
    (wang?group("Фронт и фазы","layers",sel("frontModel","Расчёт в объёмном Si")+(["coupled","heat","kinetic"].includes(p.frontModel)?sel("meltOptics","Оптика при плавлении"):"")+hint("1200…1600 нм, T₀ ≥ 298 К. Для плавления используется энтальпия Si по NIST вместо заданной теплоёмкости.")):"")+
-   (wang&&p.frontModel==="kinetic"?group("Энергия и волны","wave",sel("emWave","Поле накачки")+sel("epLaw","Обмен с решёткой")+(p.epLaw==="density"?hint("От τₑₚ до 3τₑₚ при n = 2…4·10²⁰ см⁻³. Для проверки по Swain задайте τₑₚ = 0,4 пс в расчёте."):"")+num("hotD","Перенос Dᴇ","см²/с")+num("hotV","Масштаб vᴇ","мкм/пс")+(p.emWave==="causal"?sel("fullPump","Оптическая область")+(p.fullPump?num("outerGridR","Доп. сгущение внешних колец","×")+num("pumpDiffraction","Подшаги дифракции длинного звена")+sel("pumpLaunch","Задание входного поля")+sel("pumpRadial4","Радиальная дифракция")+hint("Внешний шаг делится на произведение множителей по r и для внешних колец."):"")+num("pumpSpan",p.fullPump?"Запас после фокуса":"Запас до портов",um)+num("pumpRadius",p.fullPump?"Запас радиуса за конусом":"Радиус области",um)+num("pupilNA","Апертура зрачка")+sel("vectorPump","Поляризация")+(!p.fullPump?sel("surfacePump","Входное поле")+(p.surfacePump?num("inletMesh","Сгущение до порта","×"):""):""):num("probeTime","Пик зонда","пс")+num("probeSpan","Длина окна",um)+hint("Зонд 80 фс. Положение z, r и время обмена τₑₚ задаются в настройках расчёта.")))+
+   (wang&&p.frontModel==="kinetic"?group("Энергия и волны","wave",sel("emWave","Поле накачки")+sel("epLaw","Обмен с решёткой")+(p.epLaw==="density"?hint("От τₑₚ до 3τₑₚ при n = 2…4·10²⁰ см⁻³. Для проверки по Swain задайте τₑₚ = 0,4 пс в расчёте."):"")+num("hotD","Перенос Dᴇ","см²/с")+num("hotV","Масштаб vᴇ","мкм/пс")+(p.emWave==="causal"?sel("fullPump","Оптическая область")+(p.fullPump?num("outerGridR","Доп. сгущение внешних колец","×")+num("pumpDiffraction","Подшаги дифракции длинного звена")+sel("pumpLaunch","Задание входного поля")+sel("pumpPade","Дифракция вдоль z")+sel("pumpRadial4","Радиальная дифракция")+hint("Внешний шаг делится на произведение множителей по r и для внешних колец."):"")+num("pumpSpan",p.fullPump?"Запас после фокуса":"Запас до портов",um)+num("pumpRadius",p.fullPump?"Запас радиуса за конусом":"Радиус области",um)+num("pupilNA","Апертура зрачка")+sel("vectorPump","Поляризация")+(!p.fullPump?sel("surfacePump","Входное поле")+(p.surfacePump?num("inletMesh","Сгущение до порта","×"):""):""):num("probeTime","Пик зонда","пс")+num("probeSpan","Длина окна",um)+hint("Зонд 80 фс. Положение z, r и время обмена τₑₚ задаются в настройках расчёта.")))+
     group("Рост и закалка","layers",num("vCrit","Скорость vс","м/с")+num("phasePower","Показатель m")+num("speLength","Длина роста",nm,true)+hint("Параметры кинетики заданы как сценарий. Изменение порогов ниже не влияет на фазовые доли.")):"")+
    group("Проверка порога","curve",num("thBare","Без A","нДж")+num("thSeed","С плазмой","нДж")+num("siteMix","Перекрытие χ","0…1",true)+hint("Только для вкладки «Подавление». Оптические пороги для B. Исходные оценки по рис. 2b Wang.")):
    group("Импульс","wave",num("lambda","Длина волны",nm)+num("width","Ширина FWHM")+
@@ -96,7 +97,7 @@ function fields(reset=false){
  if(side==="sim"){
   html=(p.pulse==="pair"&&p.frontModel==="kinetic"?group("Разрешение и полевое уравнение","grid",
     num("gridZ","Сгущение около фокусов по z","×")+num("gridR","Сгущение по r","×")+
-    num("gridT","Сгущение по времени","×")+(p.propagation==="wave"?num("waveWindow","Радиус волновой области","×"):"")+
+    num("gridT","Сгущение времени среды","×")+(p.emWave==="causal"?num("opticalTicks","Сгущение времени поля","×"):"")+(p.propagation==="wave"?num("waveWindow","Радиус волновой области","×"):"")+
     (p.emWave==="causal"?sel("pumpAdapt","Адаптивная сетка")+(p.pumpAdapt?num("adaptPhase","Порог сгущения","рад"):"")+hint("По z доступны множители от 1 до 4. Для адаптивного режима выполняется предварительный расчёт. Нуль времени задан на входном порту."):"")+
     (p.emWave==="iterated"?num("pumpTol","Допуск итераций", "рад / опт. толщина",true):"")+
     hint("Для проверки сходимости меняйте один множитель за расчёт. Осевое сгущение делит исходные ячейки в пределах 12 Zᵣ от каждого фокуса.")):"")+
@@ -151,18 +152,50 @@ function stopWork(){
 const workerURL=URL.createObjectURL(new Blob([$("engine").textContent,"\n("+workerLoop.toString()+")();"],{type:"text/javascript"}));
 function runJob(job,done){
  stopWork();$("error").textContent="";
- worker=new Worker(workerURL);task=job.kind;
- const t0=performance.now();
- worker.onmessage=({data})=>{
-  if(data.progress){$("cancel").textContent="Остановить · "+data.progress;return}
-  stopWork();
-  if(data.error)return fail(Error(data.error));
-  try{done(data.result,performance.now()-t0)}catch(e){console.error(e);fail(e)}
- };
- worker.onerror=e=>{stopWork();fail(Error(e.message||"Не удалось запустить локальное вычисление. Откройте файл в Edge, Chrome или Firefox."))};
+ const t0=performance.now(),pool=[];
+ const group={terminate:()=>pool.forEach(w=>w.terminate())};
+ worker=group;task=job.kind;
+ const entries=job.entries;
+ const heavy=entries?.some(v=>v.p.emWave==="causal"&&v.p.frontModel==="kinetic");
+ const capacity=heavy?1:Math.min(4,Math.max(1,(navigator.hardwareConcurrency||2)-1));
+ const lanes=entries?Math.min(capacity,entries.length):1;
+ const results=[];
+ let completed=0,next=0;
+ function finish(result,error){
+   if(worker!==group)return;
+   stopWork();
+   if(error)return fail(error);
+   try{done(result,performance.now()-t0)}catch(e){console.error(e);fail(e)}
+ }
+ function dispatch(w){
+   const index=next++;
+   w.onmessage=({data})=>{
+     if(worker!==group)return;
+     if(data.error)return finish(null,Error(data.error));
+     if(data.progress){
+       const progress=lanes===1?data.progress:completed+" / "+entries.length;
+       $("cancel").textContent="Остановить · "+progress;
+       return;
+     }
+     if(lanes===1)return finish(data.result);
+     results[index]=data.result[0];
+     completed++;
+     if(completed===entries.length)return finish(results);
+     if(next<entries.length)dispatch(w);
+   };
+   w.postMessage(lanes===1?job:{kind:job.kind,entries:[entries[index]]});
+ }
  $("running").hidden=false;$("run").hidden=true;$("cancel").hidden=false;$("cancel").textContent="Остановить";
  document.querySelectorAll("[data-job]").forEach(v=>v.disabled=true);
- worker.postMessage(job);
+ if(!lanes)return finish([]);
+ try{
+   for(let i=0;i<lanes;i++){
+     const w=new Worker(workerURL);
+     pool.push(w);
+     w.onerror=e=>finish(null,Error(e.message||"Не удалось запустить локальное вычисление."));
+     dispatch(w);
+   }
+ }catch(error){finish(null,error)}
 }
 function calculate(keepScan=false){
  try{
@@ -216,7 +249,7 @@ function init(){
      if(draft.input!=="energy")draft.energy=L.beam(draft).energy*1e9;
      draft.input="energy";side="laser";pairMode="pulses";draft.pulse="pair";autoUnits();fields(true);changed();return;
    }
-   if(k){if((k==="pairLaw"&&v.value!=="wang")||(k==="stack"&&v.value!=="bulk"))draft.frontModel="off";if(k==="shape"&&v.value!=="gauss")draft.propagation="rays";if(k==="solver"&&v.value==="classic"&&draft.damage==="addedRate")draft.damage="off";draft[k]=k==="quality"?+v.value:["pumpAdapt","vectorPump","surfacePump","fullPump","pumpRadial4"].includes(k)?v.value==="true":v.value;fields();changed()}
+   if(k){if((k==="pairLaw"&&v.value!=="wang")||(k==="stack"&&v.value!=="bulk"))draft.frontModel="off";if(k==="shape"&&v.value!=="gauss")draft.propagation="rays";if(k==="solver"&&v.value==="classic"&&draft.damage==="addedRate")draft.damage="off";draft[k]=k==="quality"?+v.value:["pumpAdapt","vectorPump","surfacePump","fullPump","pumpRadial4","pumpPade"].includes(k)?v.value==="true":v.value;fields();changed()}
  };
  $("fields").onclick=e=>{
    if(e.target.id==="profile"||e.target.id==="fit"){filePurpose=e.target.id;$("csvFile").click()}
@@ -231,7 +264,7 @@ function init(){
   draw();
  };
  $("save").onclick=()=>{
-  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.11",params:draft},null,2),"application/json")}
+  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.12",params:draft,radiation:radiationSettings},null,2),"application/json")}
   catch(e){fail(e)}
  };
  $("download").onclick=()=>{if(current)downloadSheet(exportRows(),tab)};
@@ -245,6 +278,7 @@ function init(){
      const v=JSON.parse(str);
      if(v.format!=="MOS-Studio/2"||!v.params||Object.keys(v.params).some(k=>!Object.hasOwn(L.defaults,k)))throw Error("Ожидается проект MOS Studio 2.");
      const imported=L.validate({...L.defaults,...v.params});
+     radiationSettings=Radiation.validate({...Radiation.defaults,...v.radiation});
      customData=null;
      if(imported.pulse==="pair"){side="laser";tab="beam";pairMode=imported.frontModel==="kinetic"?"motion":"pulses"}
      openParams(imported);

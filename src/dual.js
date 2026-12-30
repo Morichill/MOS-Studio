@@ -121,7 +121,11 @@ function dualPanel(r){
        ["Фаза на внешнее кольцо",causal.radialMesh.pupilPhase,"рад"],
        ["Отношение дискретного k⊥² к непрерывному",causal.radialMesh.pupilLaplacian]]:[]),
      ["Мельчайший шаг z",causal.minDz_nm,"нм"],["Крупнейший шаг z",causal.maxDz_nm,"нм"],
-     ["Шаг поля",causal.dt_fs,"фс"],["Отмеченных для сгущения интервалов",causal.marked],
+     ["Шаг поля",causal.dt_fs,"фс"],["Шагов среды",r.signal.length-1],
+     ...(causal.full?[["Плотность при Re ε = 0 · Друде без Керра",s.drudeZero_cm3,"см⁻³"],
+       ["Доля от этой плотности",s.drudeFraction],["Центр ΔTₘₐₓ при r ≤ 1 мкм",s.heatCenter_um,"мкм"],
+       ["Интервал 10–90 %",fmt(s.heatQ10_um,5)+" … "+fmt(s.heatQ90_um,5),"мкм"],
+       ["Поглощено при r ≤ 1 мкм",s.coreAbs_nJ,"нДж"],["Hₘₐₓ / H плавления",s.Hratio]]:[]),["Отмеченных для сгущения интервалов",causal.marked],
      ["Доля продольной компоненты A на входе",100*causal.A[1],"%"],
      ["Ушло радиально",causal.radial*1e9,"нДж"],["Остаток поля",causal.stored*1e9,"нДж"],
      ...(causal.source?[["GDD A",causal.source.A.gdd,"пс²"],["GDD B",causal.source.B.gdd,"пс²"]]:[])

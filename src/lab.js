@@ -7,7 +7,7 @@ const pubLink=(url,name)=>'<a href="'+url+'" target="_blank" rel="noopener">'+na
 const maSource=()=>pubLink("https://doi.org/10.1587/elex.21.20240296","Ma и др. · 2024");
 function labPanel(r){
  const {p,dev:d,electrical:e}=r,A=Research,active=p.type==="igbt"&&p.solver==="fv";
- const tabs={ma:"3300 В",profile:"База IGBT",pits:"Дислокации Si",life:"Циклы",fluence:"Флюенс и τ",direct:"Глубина",custom:"Свои данные"};
+ const tabs={ma:"3300 В",profile:"База IGBT",pits:"Дислокации Si",life:"Циклы",fluence:"Флюенс и τ",direct:"Глубина",custom:"Свои данные",wang:"Wang · сетки"};
  const bar='<div class="labbar"><div class="seg">'+Object.entries(tabs).map(([k,t])=>'<button class="'+(k===labMode?"active":"")+'" data-lab="'+k+'">'+t+'</button>').join("")+'</div>'+btn("labPower","Открыть IGBT 3300 В","primary")+'</div>';
  const make=body=>{
     panel(bar+body);
@@ -15,6 +15,7 @@ function labPanel(r){
     $("labPower").onclick=()=>{labMode="profile";side="device";openParams(L.preset("power"),"power")};
  };
  const mk=(a,b,c,d)=>metrics([["curve",...a],["layers",...b],["charge",...c],["clock",...d]]);
+ if(labMode==="wang")return strongStudyPanel(make);
  if(labMode==="ma"){
     maCache??={...A.compare(),cross:A.crossCheck()};
     const {scores:s,rows:a,cross}=maCache;

@@ -10,7 +10,9 @@ function layout(p,b,original,marks=[]){
  const quantum=(p.fullPump ? .40e-6 : .20e-6)/p.gridZ, focus=p.focus*1e-6, second=p.focusB*1e-6;
  const left=p.fullPump?0:Math.max(0,Math.min(focus,second)-p.pumpSpan*1e-6);
  const right=Math.min(p.depth*1e-6,Math.max(focus,second)+p.pumpSpan*1e-6);
- const cells=Math.floor((right-left)/quantum);
+ const ratio=(right-left)/quantum;
+ // Decimal micrometre inputs can land one ulp below an integer cell count.
+ const cells=Math.floor(ratio+8*Number.EPSILON*ratio);
  if(cells<4||cells>(p.fullPump?12000:2400))throw Error("Измените длину или разрешение оптической области.");
  const sizes=[],faces=[left];
  for(let i=0;i<cells;){
@@ -31,7 +33,7 @@ function layout(p,b,original,marks=[]){
  const before=[...original].filter(z=>z<left-1e-12);
  const after=[...original].filter(z=>z>faces.at(-1)+1e-12);
  return {Z:Float64Array.from([...before,...faces,...after]),start:before.length,sizes,
-   tick:quantum*b.n/(2*c),left,right:faces.at(-1),quantum,marked:marks.length};
+   ticksPerLink:p.opticalTicks,tick:quantum*b.n/(2*c*p.opticalTicks),left,right:faces.at(-1),quantum,marked:marks.length};
 }
 
 // The outer rings resolve the incident cone as well as the focal waist.
@@ -52,7 +54,7 @@ const queueLimit=28e6;
 function guardQueue(pump,nr,vector){
  const sizes=pump.sizes;
  const total=sizes.reduce((sum,size)=>sum+size,0);
- const ticks=2*total-sizes[0]-sizes.at(-1)+sizes.length;
+ const ticks=(2*total-sizes[0]-sizes.at(-1))*(pump.ticksPerLink??1)+sizes.length;
  if(ticks*nr*(vector?6:2)>queueLimit)
    throw Error("Память оптических задержек превышает предел. Уменьшите сгущение.");
 }
@@ -98,6 +100,22 @@ function chirpPhase(offset,width,chirp){
  return -2*Math.LN2*chirp*(offset/width)**2;
 }
 
+// Cache the geometry-dependent quadrature for repeated launches on the same
+// immutable mesh. A weak key and a hard size cap keep large scans bounded.
+const quadratures=new WeakMap();
+function pupilBasis(g,k,angle,pupil){
+ const cached=quadratures.get(g);
+ if(cached&&cached.k===k&&cached.angle===angle&&cached.samples===pupil.length)return cached.values;
+ if(g.nr*pupil.length>1e6)return null;
+ const values=vec(3*g.nr*pupil.length);
+ let i=0;
+ for(let j=0;j<g.nr;j++)for(const {s} of pupil){
+   const triplet=bessel(k*g.radius[j]*s);
+   values[i++]=triplet[0];values[i++]=triplet[1];values[i++]=triplet[2];
+ }
+ quadratures.set(g,{k,angle,samples:pupil.length,values});
+ return values;
+}
 function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start],paraxial=false,arm=0){
  const n=g.nr,k=2*pi*b.n/(p.lambda*1e-9);
  const z=zLaunch-focus;
@@ -108,10 +126,13 @@ function launch(p,b,g,focus,waist,vector,zLaunch=g.z[g.pump.start],paraxial=fals
    const phase=k*z*(paraxial?-.5*s*s:u-1)+(p.fullPump?pupilPhase(p,b,focus,b.n*s/p.pupilNA,arm):0);
    return {s,u,wr:s*Math.sqrt(u)*Math.exp(-((k*waist*s/2)**2)),cos:Math.cos(phase),sin:Math.sin(phase)};
  });
+ const basis=pupilBasis(g,k,angle,pupil);
+ let index=0;
  for(let j=0;j<n;j++){
    const r=g.radius[j],area=Math.sqrt(g.area[j]);
    for(const {s,u,wr,cos,sin} of pupil){
-     const [a,b1,d]=bessel(k*r*s),co=[a*(1+u)/2,b1*s/Math.SQRT2,d*(1-u)/2];
+     const [a,b1,d]=basis?[basis[index++],basis[index++],basis[index++]]:bessel(k*r*s);
+     const co=[a*(1+u)/2,b1*s/Math.SQRT2,d*(1-u)/2];
      for(let m=0;m<modes;m++){
        const i=m*n+j,amp=area*wr*(vector?co[m]:a);
        re[i]+=amp*cos;im[i]+=amp*sin;
@@ -212,10 +233,13 @@ function clock(p,b,g,time){
 
 // The compact outer-ring operator (I + L W)^-1 L cancels the leading
 // radial difference error. W vanishes in the central rings.
-function correctedDiffraction(g,order,distance,k){
+function correctedDiffraction(g,order,distance,k,imaginary=0,compact=true){
  const n=g.nr,{lo,diag}=radialStencil(g,order,1),step=distance/(4*k),weight=vec(n);
  const {innerRings,outerPitch_um}=g.fullRadial;
- weight.fill((outerPitch_um*1e-6)**2/12,innerRings);
+ if(compact)weight.fill((outerPitch_um*1e-6)**2/12,innerRings);
+ // A complex substep adds the real part of -i (1 + i b) step L to the left side.
+ const realShift=step*imaginary;
+ if(realShift)for(let j=0;j<n;j++)weight[j]+=realShift;
  const invR=vec(n),invI=vec(n),lowerR=vec(n),lowerI=vec(n),
    upperR=vec(n),upperI=vec(n),wr=vec(n),wi=vec(n);
  // Factor I + L W - i step L without forming the dense compact operator.
@@ -241,7 +265,7 @@ function correctedDiffraction(g,order,distance,k){
      let rx=diag[j]*re[a],ry=diag[j]*im[a];
      if(j){rx+=lo[j]*re[a-1];ry+=lo[j]*im[a-1]}
      if(j+1<n){rx+=lo[j+1]*re[a+1];ry+=lo[j+1]*im[a+1]}
-     let x=-2*step*ry,y=2*step*rx;
+     let x=-2*step*ry-2*realShift*rx,y=2*step*rx-2*realShift*ry;
      if(j){
        x-=lowerR[j]*wr[j-1]-lowerI[j]*wi[j-1];
        y-=lowerR[j]*wi[j-1]+lowerI[j]*wr[j-1];
@@ -259,11 +283,24 @@ function correctedDiffraction(g,order,distance,k){
  };
 }
 
+// exp(iH) ≈ (1+iH/2-H²/12)/(1-iH/2-H²/12). The two Cayley
+// factors are complex conjugate steps; only their product is unitary.
+function padeDiffraction(g,order,distance,k,compact){
+ const phase=Math.sign(distance)/Math.sqrt(3);
+ const shrink=correctedDiffraction(g,order,distance/2,k,-phase,compact);
+ const expand=correctedDiffraction(g,order,distance/2,k,phase,compact);
+ return (re,im,offset)=>{
+   shrink(re,im,offset);
+   expand(re,im,offset);
+ };
+}
+
 // Subdivide the propagator on long links while retaining the same time of flight.
 function radialLink(p,g,order,distance,k,longest){
  const count=p.fullPump?Math.max(1,Math.min(p.pumpDiffraction,
    Math.ceil(p.pumpDiffraction*Math.abs(distance)/longest))):1;
- const step=p.fullPump&&p.pumpRadial4?correctedDiffraction(g,order,distance/count,k):
+ const step=p.fullPump&&p.pumpPade?padeDiffraction(g,order,distance/count,k,p.pumpRadial4):
+   p.fullPump&&p.pumpRadial4?correctedDiffraction(g,order,distance/count,k):
    diffraction(g,order,distance/count,k);
  if(count===1)return step;
  return (re,im,offset)=>{
@@ -289,7 +326,8 @@ function make(p,b,g,time){
  const {nr:n,pump}=g, {start:first,sizes,tick:dt,quantum}=pump, nz=sizes.length;
  const modes=p.vectorPump?3:1, span=2*modes*n, cells=n*nz;
  const forward=Array.from({length:nz-1},(_,i)=>sizes[i]+sizes[i+1]);
- const plus=queues([0,...forward],span),minus=queues([...forward,0],span);
+ const delays=forward.map(d=>d*pump.ticksPerLink);
+ const plus=queues([0,...delays],span),minus=queues([...delays,0],span);
  const {re:fr,im:fi}=plus,{re:br,im:bi}=minus;
  const x=vec(span),y=vec(span),u=vec(span),v=vec(span);
  const plusR=vec(cells),plusI=vec(cells),minusR=vec(cells),minusI=vec(cells);
@@ -357,7 +395,7 @@ function make(p,b,g,time){
  function move(re,im,queue,i,direction,target,arms){
    const d=direction>0?forward[i]:forward[i-1];
    const port=d==null;
-   const offset=port?0:queue.at(i+direction,index+d);
+   const offset=port?0:queue.at(i+direction,index+d*pump.ticksPerLink);
    const attenuation=port?null:damping.get(d),propagate=port?null:links.get(d);
    let remaining=0,outgoing=0;
    for(let a=0;a<2;a++){
@@ -513,6 +551,7 @@ function make(p,b,g,time){
      innerPitch_um:rings.innerPitch_um,outerPitch_um:rings.outerPitch_um,pupilPhase,
      pupilLaplacian:pupilPhase?(radialSymbol/pupilPhase)**2/(p.pumpRadial4?1-radialSymbol**2/12:1):null}:null;
    return {causal:{...info,stored,dt_fs:dt*1e15,full:p.fullPump,radialMesh,
+      drudeZero_cm3:b.n*b.n/de*1e-6,
       source:p.fullPump?{A:pulseBandwidth(p.width,p.chirpA),B:pulseBandwidth(p.widthB,p.chirpB)}:null,
       inputModel:p.fullPump?p.pumpLaunch:null,radius_um:g.rmax*1e6,left_um:pump.left*1e6,right_um:pump.right*1e6,nz,nr:n,
       marked:pump.marked,minDz_nm:quantum*1e9,maxDz_nm:Math.max(...sizes)*quantum*1e9,A:upstream?.parts[0]??fields[0].parts,B:upstream?.parts[1]??fields[1].parts},

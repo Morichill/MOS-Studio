@@ -90,3 +90,17 @@ nav{gap:clamp(7px,1.14vw,19px)}nav button{white-space:nowrap;flex-shrink:0}
 #fields details[data-title^="A ·"]{border-left:3px solid #009780}
 #fields details[data-title^="B ·"]{border-left:3px solid #de8834}
 @media(max-width:600px){.dualKey strong{display:none}}
+
+.radFields{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;gap:12px}
+.radFields label{display:grid;gap:5px;font-size:12px;color:var(--dim)}
+.radFields label div{position:relative}
+.radFields label span{position:absolute;right:9px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--dim)}
+.radFields input,.radFields select{width:100%;height:34px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit;color:var(--ink)}
+.radFields input{padding-right:49px;appearance:textfield}
+.radFields input::-webkit-inner-spin-button{appearance:none}
+.radFields button{min-height:34px;justify-content:center}
+#radForm details{margin-top:12px}#radForm summary{font-size:13px;font-weight:600;cursor:pointer}
+#radForm details[open] summary{margin-bottom:10px}
+.radTabs{flex-wrap:wrap;width:fit-content}.radTabs button{flex:auto}
+#scanStatus{font-size:13px;color:var(--dim)}
+@media(max-width:1140px){.radFields{grid-template-columns:repeat(2,minmax(0,1fr))}}

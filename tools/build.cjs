@@ -12,8 +12,12 @@ for(const [k,file] of Object.entries(sources)){
 }
 fs.writeFileSync("src/constants.js","// Optical constants from refractiveindex.info (CC0), wavelengths nm. See source/.\nglobalThis.OpticalData="+JSON.stringify(table)+";\n");
 if(!fs.existsSync("src/main.html"))process.exit(0);
-const core=["constants","silicon","solver","physics","mos","wave","front","kinetic","causal","prefocus","pair","plasma","device","experiment","research","evidence"].map(f=>read("src/"+f+".js")).join("\n");
-const ui=["plots","panels","lab","silab","dual","ui"].map(f=>read("src/"+f+".js")).join("\n");
+const radiation="globalThis.SiliconRadiationData="+JSON.stringify(JSON.parse(read("source/si-radiation.json")))+";\n";
+const core=radiation+["constants","silicon","solver","physics","mos","wave","front","kinetic","causal","prefocus","pair","plasma","device","localization","radiation","charge-scan","experiment","research","evidence"].map(f=>read("src/"+f+".js")).join("\n");
+const studyTable=require("./study-table.cjs");
+const study={strong:studyTable("strong32"),linear:studyTable("linear32",28),status:require("../data/strong32-status.json")};
+const ui="const study32="+JSON.stringify(study).replaceAll("<","\\u003c")+";\n"+
+  ["plots","panels","lab","silab","dual","radiation-panel","strong-panel","ui"].map(f=>read("src/"+f+".js")).join("\n");
 const html=read("src/main.html").replace("/*STYLES*/",()=>read("src/style.css")+"\n"+read("src/design.css"))
  .replace("/*ENGINE*/",()=>core).replace("/*APPLICATION*/",()=>ui);
 fs.writeFileSync("MOS-Studio-2.html",html);
