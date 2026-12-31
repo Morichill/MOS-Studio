@@ -7,8 +7,14 @@ const terms=["S","D","G","B"];
 function make(p,g=J.makeGrid(p),changes={}){
  const {nx,nz,k,x,z,dx,dz,area,dop,j0}=g;
  const m=J.material(p),{V,ni,uBody,scale}=m;
- const bulk=p.stack==="bulk",tie=!bulk&&p.body==="tied";
- const half=3*nz+2,w=half*2+1,row=w-1;
+ const bulk=p.stack==="bulk",tieDepth=bulk?p.wellDepth_nm:p.body==="tied"?g.thickness:0;
+ // Eliminate along the shorter cross-section. Physical state and all
+ // externally visible arrays stay in x-major order. Only the band matrix
+ // and its right-hand sides use the permutation.
+ const transverse=nx<nz;
+ const half=3*Math.min(nx,nz)+2,w=half*2+1,row=w-1;
+ const order=Int32Array.from({length:k},(_,a)=>3*(transverse?(a%nz)*nx+Math.floor(a/nz):a));
+ const permuted=transverse?vec(3*k):null,extra=transverse?vec(3*k):null;
  const M=vec(k*3*w),R=vec(k*3),state=vec(3*k),f=vec(k),tmp=vec(9);
  const nt=vec(k),mn=vec(k),mh=vec(k),tieRate=vec(k);
  const cOx=p.dielectric*8.8541878128e-14/(p.oxide_nm*1e-7);
@@ -28,7 +34,10 @@ function make(p,g=J.makeGrid(p),changes={}){
        (under(i)?sheet*Math.exp(-z[j]/8)/p.scatter_cm2:0)+
        (bulk?0:p.backInterface_cm2*Math.exp((z[j]-g.thickness)/8)/p.scatter_cm2);
      mn[a]=p.mobility_n/scatter;mh[a]=p.mobility_p/scatter;
-     if(tie&&under(i)&&dop[a]<0)tieRate[a]=1/p.tie_ps;
+     // Optional lateral path from the well to B, in parallel with the
+     // ohmic substrate. Clip the last cell at the specified well depth.
+     if(tieDepth>g.Z[j]&&under(i)&&dop[a]<0)
+       tieRate[a]=(tieDepth>=g.Z[j+1]?1:(tieDepth-g.Z[j])/dz[j])/p.tie_ps;
      contactU[a]=Math.asinh(dop[a]/(2*ni));
      contactN[a]=ni*Math.exp(contactU[a]);contactP[a]=ni*Math.exp(-contactU[a]);
    }
@@ -49,6 +58,18 @@ function make(p,g=J.makeGrid(p),changes={}){
  // One external circuit unknown. Its border is eliminated by solving
  // for a second right-hand side during the same band factorization.
  const column=vec(3*k),coupling=vec(3*k);
+ function solveDevice(bordered=false){
+   if(!transverse)return J.solveBand(M,R,half,bordered?column:null);
+   for(let a=0;a<k;a++)for(let j=0;j<3;j++){
+     permuted[order[a]+j]=R[3*a+j];
+     if(bordered)extra[order[a]+j]=column[3*a+j];
+   }
+   J.solveBand(M,permuted,half,bordered?extra:null);
+   for(let a=0;a<k;a++)for(let j=0;j<3;j++){
+     R[3*a+j]=permuted[order[a]+j];
+     if(bordered)column[3*a+j]=extra[order[a]+j];
+   }
+ }
  let load=null,diagonal=0,loadResidual=0,inverseStep=0;
  function connect(dc,terminal,resistance,capacitance){
    if(!["S","D"].includes(terminal)||!(resistance>0&&capacitance>=0))throw Error("Invalid load");
@@ -116,7 +137,7 @@ function make(p,g=J.makeGrid(p),changes={}){
  // the symmetric high-field mobility. No transport across either oxide.
  function face(a,d,dist,span,u2,n2,p2,t){
    const r=3*a,r2=3*d,du=u2-state[r],n=state[r+1],h=state[r+2];
-   const diff=span/dist,i=r*w+half;
+   const diff=span/dist,i=order[a]*w+half;
    const abs=Math.abs(du),b=J.bern(abs),bp=J.derivative(abs,b);
    const pos=du>=0;
    const fwd=pos?b+du:b,rev=pos?b:b-du;
@@ -143,7 +164,7 @@ function make(p,g=J.makeGrid(p),changes={}){
      }
      return;
    }
-   const shift=r2-r,j=i+shift*w;
+   const shift=order[d]-order[a],j=i+shift*w;
    R[r2]+=diff*du;R[r2+1]-=jn;R[r2+2]-=jh;
    M[i+shift]-=diff;M[i+row+shift]+=gn;M[i+row+shift+1]-=dn*rev;
    M[i+2*row+shift]+=gh;M[i+2*row+shift+2]-=dh*fwd;
@@ -160,7 +181,7 @@ function make(p,g=J.makeGrid(p),changes={}){
    }
    electricalCharge=lossN=lossP=numberN=numberP=trapped=source=0;
    for(let a=0;a<k;a++){
-     const r=3*a,i=r*w+half,u=state[r],n=state[r+1],h=state[r+2],s=area[a];
+     const r=3*a,i=order[a]*w+half,u=state[r],n=state[r+1],h=state[r+2],s=area[a];
      const tr=J.trap(m,n,h,prior?prior.f[a]:0,inv,tmp);
      f[a]=tr[0];
      const excess=n*h-ni*ni,den=n+h+2*ni;
@@ -199,7 +220,7 @@ function make(p,g=J.makeGrid(p),changes={}){
      if(!b.kind)face(a,-1,b.d,b.span,u,contactN[a],contactP[a],b.t);
      else{
        const g=b.span/b.d,v=g*(u-state[a*3]);
-       charge[b.t]+=v/scale;R[a*3]-=v;M[3*a*w+half]+=g;
+       charge[b.t]+=v/scale;R[a*3]-=v;M[order[a]*w+half]+=g;
      }
    }
    if(inv&&load){
@@ -248,18 +269,39 @@ function make(p,g=J.makeGrid(p),changes={}){
    assemble(bias,null,0,null);
    return result(bias,null,0,0);
  }
- // Schur complement of the circuit border. R receives the device
- // correction and the return value is the electrode correction in VT.
- function solveUpdate(coupled){
-   J.solveBand(M,R,half,coupled?column:null);
-   if(!coupled)return 0;
+ // Eliminate this device from the circuit. The scalar corrections from
+ // several fingers can be added before the voltage is solved.
+ function border(){
+   solveDevice(true);
    let rhs=loadResidual,schur=diagonal;
    for(let i=0;i<state.length;i++){
      rhs-=coupling[i]*R[i];schur-=coupling[i]*column[i];
    }
-   const delta=rhs/schur;
+   return {rhs,schur};
+ }
+ function project(delta){
    for(let i=0;i<state.length;i++)R[i]-=delta*column[i];
-   return delta;
+ }
+ function correction(delta){
+   let phi=Math.abs(delta),err=0;
+   for(let i=0;i<state.length;i+=3){
+     phi=Math.max(phi,Math.abs(R[i]));
+     err=Math.max(err,Math.abs(R[i+1])/(state[i+1]+1e-9),Math.abs(R[i+2])/(state[i+2]+1e-9));
+   }
+   return {phi,err:Math.max(err,phi)};
+ }
+ function move(alpha){
+   for(let i=0;i<state.length;i+=3){
+     state[i]-=alpha*R[i];
+     state[i+1]=Math.max(1e-40,state[i+1]-alpha*R[i+1]);
+     state[i+2]=Math.max(1e-40,state[i+2]-alpha*R[i+2]);
+   }
+ }
+ function network(dc,terminal){
+   // The shared circuit contributes its own conductance and capacitance once.
+   connect(dc,terminal,Infinity,0);
+   return {move,begin:s=>state.set(s.y),assemble,border,
+     correct(delta){project(delta);return correction(delta)},read:result};
  }
  function step(from,bias,dt=0,add=null){
    const prior=dt?from:null,inv=dt?1/dt:0;
@@ -273,21 +315,18 @@ function make(p,g=J.makeGrid(p),changes={}){
        maxResidual=Math.max(maxResidual,last);maxNewton=Math.max(maxNewton,it-1);steps++;
        return result(bias,prior,inv,it-1);
      }
-     const delta=solveUpdate(coupled);
-     let phi=Math.abs(delta),err=0;
-     for(let i=0;i<state.length;i+=3){
-       phi=Math.max(phi,Math.abs(R[i]));
-       err=Math.max(err,Math.abs(R[i+1])/(state[i+1]+1e-9),Math.abs(R[i+2])/(state[i+2]+1e-9));
+     let delta=0;
+     if(coupled){
+       const {rhs,schur}=border();
+       delta=rhs/schur;project(delta);
      }
-     last=Math.max(err,phi);
+     else solveDevice();
+     const {phi,err}=correction(delta);
+     last=err;
      if(!Number.isFinite(last))break;
      const alpha=phi>1.8?1.8/phi:1;
      if(coupled)bias[load.key]-=alpha*V*delta;
-     for(let i=0;i<state.length;i+=3){
-       state[i]-=alpha*R[i];
-       state[i+1]=Math.max(1e-40,state[i+1]-alpha*R[i+1]);
-       state[i+2]=Math.max(1e-40,state[i+2]-alpha*R[i+2]);
-     }
+     move(alpha);
    }
    const error=Error("Device Newton failed at Vg="+bias.gate+", Vd="+bias.drain+", dt_ps="+dt+", update="+last);
    error.retry=true;throw error;
@@ -331,7 +370,7 @@ function make(p,g=J.makeGrid(p),changes={}){
        sites_cm3:nt[a]*1e18,filled:s.f[a],mobility:mn[a]};
    });
  }
- return {target,dc,equilibrium,ramp,evolve,profile,connect,thermalMobility,grid:g,nt,
+ return {target,dc,equilibrium,ramp,evolve,profile,connect,network,thermalMobility,grid:g,nt,
    stats:()=>({steps,maxResidual,maxNewton,backtracks})};
 }
 module.exports={make,terms};

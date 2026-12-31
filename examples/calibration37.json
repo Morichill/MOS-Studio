@@ -1,0 +1,12 @@
+{
+  "device": {
+    "stack": "soi"
+  },
+  "aging": {
+    "pulses": 1000000,
+    "volumeFraction": 0.00007,
+    "interfaceFraction": 0.0007,
+    "oxideSheet_cm2": 20000000000
+  },
+  "maxIterations": 12
+}

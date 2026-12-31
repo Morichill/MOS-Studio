@@ -39,6 +39,7 @@ function scan(raw){
  if(Object.hasOwn(rest,"mode"))throw Error("Mode is implicit for focus");
  const config=M.settings({...rest,mode:"optics"});
  const {device:p,light:l}=config;
+ if(l.shape==="gate")throw Error("Uniform illumination of a gate has no adjustable focus");
  const g=J.makeGrid(p),t=J.checked(target,{top_nm:0,bottom_nm:10,from_um:-2,to_um:2,samples:17,
    jitter_um:0,metric:"share",which:"first"},{top_nm:[0,1e4],bottom_nm:[.1,1e4],from_um:[-1500,1500],
    to_um:[-1500,1500],samples:[2,501],jitter_um:[0,500]},

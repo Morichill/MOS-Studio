@@ -34,6 +34,7 @@ function diagnose(config,opt,r,aging){
  if(l.second)notes.push("INTENSITY_SUM");
  if(r){
    if(r.shot)notes.push("SINGLE_REALIZATION");
+   if(r.fca&&Math.max(r.fca.maxOpticalDepth,r.fca.share)>.05)notes.push("CHECK_FCA_DEPLETION");
    if(r.thermal&&r.thermal.maxError_fJ>Math.max(1e-10,1e-7*r.thermal.injected_fJ))notes.push("CHECK_HEAT_BALANCE");
    if(Object.values(r.ports).some(v=>Math.abs(v.last_mA)>Math.max(1e-10,.01*Math.abs(v.peak_mA))))notes.push("TAIL_OPEN");
    if(Object.values(r.ports).some(v=>Math.abs(v.readLast_mA)>Math.max(1e-10,.01*Math.abs(v.readPeak_mA))))notes.push("MONITOR_OPEN");
@@ -52,7 +53,7 @@ function diagnose(config,opt,r,aging){
 function simulate(raw){
  if(raw?.device?.channel==="p")return P.convert(simulate(P.dual(raw)));
  const config=settings(raw),{device:p,light:l,time:t,aging:a,mode}=config;
- const g=J.makeGrid(p),opt=I.illuminate(p,g,l);
+ const g=J.makeGrid(p),opt=I.illuminate(p,g,l,!!config.heat?.fca);
  const report={optics:opt.report,mesh:{nx:g.nx,nz:g.nz,thickness_nm:g.thickness,
    minDx_nm:Math.min(...g.dx),minDz_nm:Math.min(...g.dz)}};
  const result={config,report,trace:[],fields:[],transfer:[],output:[]};

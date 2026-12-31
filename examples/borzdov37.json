@@ -1,0 +1,36 @@
+{
+  "device": {
+    "stack": "soi",
+    "gate_nm": 50,
+    "extension_nm": 50,
+    "width_um": 1,
+    "film_nm": 50,
+    "junction_nm": 50,
+    "box_nm": 145,
+    "gate_V": 0,
+    "back_V": 0,
+    "drain_V": 0.5,
+    "gradient_nm": 2,
+    "oxide_nm": 5,
+    "work_V": -0.83,
+    "nx": 12,
+    "access": 8,
+    "nz": 12
+  },
+  "light": {
+    "side": "front",
+    "shape": "gate",
+    "transmission": 1,
+    "lambda_nm": 532,
+    "fwhm_ps": 1,
+    "beta_cm_GW": 0,
+    "energy_pJ": 0.0025
+  },
+  "time": {
+    "detail": "full",
+    "bandwidth_GHz": 0,
+    "samples": 12,
+    "growth": 1.1,
+    "tail_ps": 35.5
+  }
+}

@@ -22,6 +22,10 @@ function main(args){
      "node MOS-Solve.cjs mos2d examples/bulk37.json output/bulk",
      "node MOS-Solve.cjs setfit examples/teng37.json output/fit",
      "node MOS-Solve.cjs shots examples/shots37.json output/shots",
+     "node MOS-Solve.cjs layers examples/layers37.json output/layers",
+     "node MOS-Solve.cjs identify examples/identify37.json output/identify",
+     "node MOS-Solve.cjs identify examples/calibration37.json output/iv examples/calibration37.csv",
+     "node MOS-Solve.cjs array examples/array37.json output/array",
      "node MOS-Solve.cjs focus examples/focus37.json output/optics",
      "node MOS-Solve.cjs bands examples/bands36.json output/bands",
      "node MOS-Solve.cjs field examples/field36.json output/pair",
@@ -36,18 +40,44 @@ function main(args){
    ].join("\n"));
    return;
  }
- const [mode,file,out]=args;
- if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus"].includes(mode)||args.length!==3)throw Error("Проверьте аргументы с --help");
+ const [mode,file,out,csv]=args;
+ if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array"].includes(mode)||
+    (args.length!==3&&!(mode==="identify"&&args.length===4)))throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
  if(mode==="mos2d"){
-   const M=require("../src/mos2d.js"),r=M.simulate(settings);
+   const {partition,...raw}=settings;
+   const M=require("../src/mos2d.js"),r=M.simulate(raw);
    summary={...r.report,parameters:r.config};
    tables={metrics:[M.metrics(r)]};
    for(const k of ["trace","fields","transfer","output"])if(r[k].length)tables[k]=r[k];
    if(r.report.transient?.cycles)tables.cycles=r.report.transient.cycles;
    if(r.post?.length)tables.post=r.post;
+   if(partition!==undefined){
+     if(!partition||typeof partition!=="object"||Array.isArray(partition)||
+        Object.keys(partition).some(k=>!["axis","bins"].includes(k))||!r.report.transient)
+       throw Error("Invalid partition request");
+     const {device,light,time,heat}=r.config;
+     const parts=require("../src/layers.js").partition({device,light,time,heat,...partition});
+     summary.partition=parts.summary;
+     tables.layers=parts.rows.map(v=>({...v,mid_nm:(v.from_nm+v.to_nm)/2}));
+     tables.currents=parts.currents;
+   }
+ }else if(mode==="array"){
+   const r=require("../src/multigate.js").simulate(settings);
+   summary=r.summary;tables={terminal:r.rows,fingers:r.details};
+ }else if(mode==="identify"){
+   if(csv!==undefined){
+     if(Object.hasOwn(settings,"points"))throw Error("Use points in JSON or a CSV file, not both");
+     if(fs.statSync(csv).size>262144)throw Error("CSV exceeds 256 KiB");
+     settings.points=require("../src/identify.js").observations(fs.readFileSync(csv,"utf8"));
+   }
+   const r=require("../src/identify.js").identify(settings,(i,cost)=>console.error("Step",i,cost));
+   summary=r.summary;tables={points:r.rows,iterations:r.history,sensitivity:r.sensitivity};
+ }else if(mode==="layers"){
+   const r=require("../src/layers.js").partition(settings,(i,n)=>console.error("CPU",i,"/",n));
+   summary=r.summary;tables={layers:r.rows,currents:r.currents};
  }else if(mode==="focus"){
    const r=require("../src/focus.js").scan(settings);
    summary=r.summary;tables={scan:r.points};

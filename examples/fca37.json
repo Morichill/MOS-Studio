@@ -1,0 +1,9 @@
+{
+  "device": { "channel": "n", "stack": "soi", "body": "floating" },
+  "light": { "lambda_nm": 1550, "energy_pJ": 35, "fwhm_ps": 0.43 },
+  "heat": {
+    "source": "excess",
+    "mobilityExponent": 2.2,
+    "fca": { "mode": "dynamic", "mass_n": 0.26, "mass_p": 0.39, "tau_n_fs": 50, "tau_p_fs": 25 }
+  }
+}

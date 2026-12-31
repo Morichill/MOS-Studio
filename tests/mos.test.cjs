@@ -113,8 +113,8 @@ test("Enforce model domain and constrained scan inputs",()=>{
 test("Archived projects load with backward-compatible model defaults",()=>{
  const fs=require("node:fs"),path=require("node:path"),dir=path.join(__dirname,"../examples");
  for(const f of fs.readdirSync(dir).filter(f=>f.endsWith(".json"))){
-   if(["field33.json","record33.json","train34.json","dense35.json","plasma35.json","bands36.json","field36.json",
-        "soi37.json","tied37.json","bulk37.json","pair-mos37.json","teng37.json","shots37.json","pmos37.json","burst37.json","focus37.json","vector37.json"].includes(f))continue;
+   if(Object.hasOwn(require("./examples37.cjs"),f))continue;
+   if(["field33.json","record33.json","train34.json","dense35.json","plasma35.json","bands36.json","field36.json"].includes(f))continue;
    const file=JSON.parse(fs.readFileSync(path.join(dir,f),"utf8"));
    A.ok(file.params,f);
    const p=L.validate({...L.defaults,...file.params});

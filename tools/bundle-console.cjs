@@ -6,7 +6,7 @@ const root=path.join(__dirname,"..");
 const files=["constants","physics","mos","wave","front","kinetic","causal","prefocus","pair","plasma",
   "device","localization","experiment","march","return-wave","incubation","screening","bands",
   "junction","drift","illumination","transient","aging","mosheat","mos2d","setfit","shot","ensemble",
-  "complementary","focus","objective"].map(f=>"src/"+f+".js");
+  "complementary","focus","objective","layers","identify","multigate","intraband"].map(f=>"src/"+f+".js");
 files.push("tools/wang-analysis.cjs","tools/memory33.cjs","tools/console.cjs");
 const read=require("./study-table.cjs");
 const tables=Object.fromEntries(["overlap33-joint","overlap33-joint-700"].map(k=>[k,

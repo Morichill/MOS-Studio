@@ -10,7 +10,7 @@ const bounds={energy_pJ:[0,1e5],fwhm_ps:[.1,10000],waist_um:[.15,500],focus_um:[
 const shapes=["gauss","ring","super","flat","inverse"];
 const defaults={...pulse,side:"back",lambda_nm:1550,transmission:.88,handle_um:40,cap_n:1,
   cap_k:0,oxide_n:1.45,alpha_cm:-1,beta_cm_GW:-1,delay_ps:20,quadrature:8,objective:"paraxial",pupilNA:.85,
-  polarization:"circular",sphericalWaves:0,spectralNodes:1,angleOrder:24,radialSamples:32};
+  polarization:"circular",sphericalWaves:0,spectralNodes:1,angleOrder:24,radialSamples:32,interference:"wave"};
 function settings(raw={}){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid light");
  const {second,...a}=raw;
@@ -18,9 +18,13 @@ function settings(raw={}){
    cap_n:[.1,8],cap_k:[0,12],oxide_n:[1.2,3],alpha_cm:[-1,2e5],beta_cm_GW:[-1,50],
    delay_ps:[-1e6,1e6],quadrature:[4,32],pupilNA:[.05,.99],
    sphericalWaves:[-5,5],angleOrder:[12,128],radialSamples:[12,128]},
-   {objective:["paraxial","vector"],polarization:["x","y","circular"],spectralNodes:[1,9,15,25],shape:shapes,side:["front","back"]},"light");
+   {objective:["paraxial","vector"],polarization:["x","y","circular"],spectralNodes:[1,9,15,25],
+    interference:["wave","rays"],shape:[...shapes,"gate"],side:["front","back"]},"light");
  if(!Number.isInteger(p.angleOrder)||!Number.isInteger(p.radialSamples)||!Number.isInteger(p.quadrature)||[p.alpha_cm,p.beta_cm_GW].some(x=>x<0&&x!==-1))throw Error("Invalid quadrature or absorption coefficient");
  if(p.side==="front"&&(p.cap_n!==1||p.cap_k!==0))throw Error("Use transmission for the front aperture");
+ if(p.interference==="rays"&&p.objective==="vector")throw Error("The pupil requires a coherent layer solution");
+ if(p.shape==="gate"&&(p.side!=="front"||p.objective==="vector"||second!==undefined||p.offset_um))
+   throw Error("Uniform gate requires a single centred front exposure without a vector pupil");
  if(second!==undefined)p.second=J.checked(second,pulse,bounds,{shape:shapes},"second");
  return p;
 }
@@ -88,11 +92,31 @@ function transfer(p,g,l,o,u=0,tm=false){
  const pre=before*normal(oxide,u)[0];
  return {field,components,R,T,kz:film.z[0],pre,n0};
 }
+// Phase-randomized comparison. Lossless Fresnel interfaces (real Si index)
+// and Beer attenuation between them. The exit medium may be absorbing.
+function rays(p,g,l,o){
+ const oxide=l.oxide_n,n=o.n,front=l.side==="front";
+ const reflect=(a,b,k=0)=>((a-b)**2+k*k)/((a+b)**2+k*k);
+ const pair=(a,b)=>a+(1-a)**2*b/(1-a*b);
+ const top=pair(reflect(n,oxide),reflect(oxide,front?1:l.cap_n,front?0:l.cap_k));
+ const lower=p.stack==="soi"?pair(reflect(n,oxide),reflect(oxide,n)):0;
+ const a=front?top:lower,b=front?lower:top;
+ const tau=o.alpha*1e-7,u=Math.exp(-tau*g.thickness);
+ const F=(1-a)/(1-a*b*u*u);
+ const R=a+(1-a)*F*b*u*u,T=F*u*(1-b);
+ function field(z){
+   const d=front?z:g.thickness-z;
+   return F*(Math.exp(-tau*d)+b*Math.exp(-tau*(2*g.thickness-d)));
+ }
+ return {field,R,T};
+}
 function layer(p,g,l){
  const o=L.optical({...L.preset("mos1550"),lambda:l.lambda_nm,alpha:l.alpha_cm,beta:l.beta_cm_GW});
  const front=l.side==="front",loss=front?1:(1-o.R)*Math.exp(-o.alpha*l.handle_um*1e-6);
  const alpha=o.alpha/100,beta=o.beta*100,eff=loss*l.transmission;
- const {field,R,T}=transfer(p,g,l,{n:o.n,alpha});
+ const incoherent=l.interference==="rays";
+ if(incoherent&&beta!==0)throw Error("Ray comparison requires linear absorption. Set beta_cm_GW to zero");
+ const {field,R,T}=(incoherent?rays:transfer)(p,g,l,{n:o.n,alpha});
  const abs=integral(g.thickness,Math.min(50,l.lambda_nm/(5*o.n)),field)*1e-7*alpha;
  return {R,T,abs,closure:1-R-T-abs,eff,alpha,beta,n:o.n,photon:o.photon,field};
 }
@@ -119,6 +143,7 @@ function beam(l,o){
 // Normalized times for terms A, B, AA, BB, AB. Cross term corresponds to
 // a sum of intensities, without optical beat or phase-locking.
 function clocks(l){
+ if(l.shape==="gate")return [1,0,1e12/l.fwhm_ps,0,0].map(c=>({t:0,w:l.fwhm_ps,c,rect:true}));
  const a=l.fwhm_ps,b=l.second?.fwhm_ps??a,d=l.delay_ps,s=a*a+b*b;
  const ab=2e12*Math.sqrt(K/(pi*s))*Math.exp(-K*d*d/s);
  const rate=1e12*Math.sqrt(K/(2*pi));
@@ -126,14 +151,18 @@ function clocks(l){
          {t:0,w:a/Math.SQRT2,c:rate/a},{t:d,w:b/Math.SQRT2,c:l.second?rate/b:0},
          {t:d*a*a/s,w:a*b/Math.sqrt(s),c:l.second?ab:0}];
 }
-function illuminate(p,g,l){
+function illuminate(p,g,l,recordFluence=false){
  const o=layer(p,g,l),{field,...stack}=o;
  o.wavelength=l.lambda_nm;
- const b=l.second??{...l,energy_pJ:0};
+ const square=l.shape==="gate";
+ const b=l.second??{...l,energy_pJ:0,shape:"gauss"};
  const vector=l.objective==="vector";
  const source=v=>vector?require("./objective.js").pupil(p,g,l,v,o,transfer):beam(v,o);
- const A=source(l),B=l.second?source(b):beam(b,o),clock=clocks(l),nodes=rule(l.quadrature,1);
+ const gateF=l.energy_pJ*1e-12*o.eff/(p.gate_nm*p.width_um*1e-11);
+ const A=square?{fluence:gateF,na:0,zr:null,slice:()=>({w:1,extent:0,f:gateF})}:source(l);
+ const B=l.second?source(b):beam(b,o),clock=clocks(l),nodes=rule(l.quadrature,1);
  const density=clock.map(()=>vec(g.k)),pairs=vec(g.k),dose=vec(g.k),counts=vec(5);
+ const fluence=recordFluence?[vec(g.k),vec(g.k)]:null;
  const scale1=o.alpha*1e-18/o.photon,scale2=o.beta*1e-18/(2*o.photon);
  const half=.5*p.width_um,span=Math.min(60,l.lambda_nm/(5*o.n));
  let peakI=0,peakDose=0,peakN=0,peakZ=0,peakX=0,maxLocal=0,peakF=0;
@@ -156,12 +185,21 @@ function illuminate(p,g,l){
      const Ia=F*a.f,Ib=F*bb.f,invA=1/a.w,invB=1/bb.w;
      const xCuts=[...cuts(A,a.w,l.offset_um),...cuts(B,bb.w,b.offset_um)];
      const ra=A.fluence?a.extent:0,rb=B.fluence?bb.extent:0;
-     const incident=Math.sqrt(K/pi)*1e12*(a.f/l.fwhm_ps+bb.f/b.fwhm_ps);
+     const incident=(square?1:Math.sqrt(K/pi))*1e12*(a.f/l.fwhm_ps+bb.f/b.fwhm_ps);
      peakF=Math.max(peakF,F);peakI=Math.max(peakI,incident*F);
      opticalPath+=u.weight*thick*1e-7*incident*F;
      upperTPA+=u.weight*thick*1e-7*incident*F**2*o.beta;
      for(let i=0;i<g.nx;i++){
        const id=i*g.nz+j,lo=g.X[i]*.001,hi=g.X[i+1]*.001;
+       if(square){
+         // The transparent gate is a prescribed aperture. Its two edges
+         // coincide with cell faces. There is no illumination of contacts.
+         if(i<p.access||i>=p.access+p.nx)continue;
+         const weight=u.weight/ns,one=scale1*Ia,two=scale2*Ia*Ia*clock[2].c;
+         density[0][id]+=weight*one;density[2][id]+=weight*two;
+         if(fluence)fluence[0][id]+=weight*Ia;
+         maxLocal=Math.max(maxLocal,one+two);continue;
+       }
        const xx=split(lo,hi,xCuts);
        for(let r=1;r<xx.length;r++){
          const wx=xx[r]-xx[r-1];
@@ -181,6 +219,7 @@ function illuminate(p,g,l){
                const fa=a.at?a.at(xa,y):y<ya?Ia*L.spatial(l,Math.sqrt(xa*xa+y*y)*invA):0;
                const fb=bb.at?bb.at(xb,y):y<yb?Ib*L.spatial(b,Math.sqrt(xb*xb+y*y)*invB):0;
                const aa=fa*fa*clock[2].c,cc=fb*fb*clock[3].c,cross=fa*fb*clock[4].c;
+               if(fluence){fluence[0][id]+=W*fa;fluence[1][id]+=W*fb}
                density[0][id]+=W*scale1*fa;density[1][id]+=W*scale1*fb;
                density[2][id]+=W*scale2*aa;density[3][id]+=W*scale2*cc;
                density[4][id]+=W*scale2*cross;
@@ -212,7 +251,8 @@ function illuminate(p,g,l){
    NA:Math.max(A.na,l.second?B.na:0),zr_um:A.zr,peakFieldFactor:vector?null:peakF,
    boundI_GW_cm2:peakI/1e9,boundTPA:upperTPA,phaseEstimate:2*pi*4.5e-14*opticalPath/(l.lambda_nm*1e-7)};
  if(vector)report.objective={A:A.optics,B:B.optics??null};
+ if(square)report.gateIntensity_W_m2=l.energy_pJ/(p.gate_nm*p.width_um*1e-15*l.fwhm_ps);
  if(Math.abs(o.closure)>1e-8||!Number.isFinite(born))throw Error("Optical quadrature failed");
- return {density,dose,pairs,clock,report};
+ return {density,dose,pairs,clock,report,fluence};
 }
 module.exports={settings,transfer,layer,clocks,illuminate,defaults};

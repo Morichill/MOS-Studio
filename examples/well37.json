@@ -1,0 +1,18 @@
+{
+  "device": {
+    "stack": "bulk",
+    "bulk_nm": 40000,
+    "wellDepth_nm": 800,
+    "tie_ps": 25,
+    "nx": 14,
+    "access": 4,
+    "nz": 48
+  },
+  "light": {
+    "handle_um": 80
+  },
+  "time": {
+    "tail_ps": 1000000,
+    "detail": "trace"
+  }
+}

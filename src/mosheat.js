@@ -7,6 +7,10 @@ const defaults={source:"excess",diffusion_cm2_s:15,relax_ps:.5,conductivity:130,
   oxideConductivity:1.4,interface_m2K_GW:5,gate:"sink",back:"sink",contacts:"sink",
   mobilityExponent:0};
 function settings(raw={}){
+ if(raw&&Object.hasOwn(raw,"fca")){
+   const {fca,...rest}=raw;
+   return {...settings(rest),fca:require("./intraband.js").settings(fca)};
+ }
  return J.checked(raw,defaults,{diffusion_cm2_s:[0,200],relax_ps:[.01,1000],
    conductivity:[1,600],capacity:[.1,10],oxideConductivity:[.1,50],interface_m2K_GW:[0,1e5],
    mobilityExponent:[0,5]}, {source:["excess","total"],gate:["sink","adiabatic"],
@@ -43,8 +47,8 @@ function make(p,g,opt,h){
    if((!i||i===nx-1)&&j<g.j0&&h.contacts==="sink")leak[a]+=sink(.5*dx[i],dz[j],0);
    cold[a*band+nz]+=leak[a];
  }
- function advance(time,dt,weights,density=opt.density){
-   injection.fill(0);
+ function advance(time,dt,weights,density=opt.density,intraband=null){
+   if(intraband)injection.set(intraband);else injection.fill(0);
    for(let j=0;j<5;j++)if(weights[j]){
      const w=weights[j]*(j<2?e1:e2),n=density[j];
      for(let a=0;a<k;a++)injection[a]+=w*n[a];

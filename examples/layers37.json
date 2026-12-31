@@ -1,0 +1,6 @@
+{
+  "axis": "z",
+  "device": { "stack": "bulk", "bulk_nm": 800 },
+  "light": { "lambda_nm": 1550, "energy_pJ": 35, "fwhm_ps": 0.43 },
+  "time": { "tail_ps": 10000 }
+}

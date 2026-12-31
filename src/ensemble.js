@@ -19,7 +19,7 @@ function ensemble(raw,progress=()=>{}){
  const config=M.settings(complement?P.dual(base):base);
  if(config.mode!=="pulse")throw Error("Use pulse mode for shots");
  const {device:p,light:l,time:t,heat:h}=config;
- const g=J.makeGrid(p),d=D.make(p,g),opt=I.illuminate(p,g,l),dc=d.dc(),samples=[];
+ const g=J.makeGrid(p),d=D.make(p,g),opt=I.illuminate(p,g,l,!!h?.fca),dc=d.dc(),samples=[];
  function calculate(shotSeed){
    const {report:r}=T.trace(p,g,l,{...t,detail:"summary",shotSeed},opt,d,dc,h);
    const v=r.ports.D,b=r.balance;

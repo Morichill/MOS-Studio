@@ -19,6 +19,7 @@ function settings(raw={}){
 // two distant pulses share a time mesh. Each active term sums to one.
 function fraction(left,right,c){
  if(!c.c)return 0;
+ if(c.rect)return Math.max(0,Math.min(right,c.t+c.w/2)-Math.max(left,c.t-c.w/2))/c.w;
  const a=Math.max(-4,(left-c.t)/c.w),b=Math.min(4,(right-c.t)/c.w);
  if(b<=a)return 0;
  const n=Math.ceil((b-a)*2),d=(b-a)/n;
@@ -55,6 +56,7 @@ function timeline(l,opt,t){
    for(let j=-3*t.samples;j<=3*t.samples;j++)edges.push(center+j*w/t.samples);
  }
  pulse(0,l.fwhm_ps);
+ if(l.shape==="gate")for(let j=0;j<=t.samples;j++)edges.push((j/t.samples-.5)*l.fwhm_ps);
  if(l.second)pulse(l.delay_ps,l.second.fwhm_ps);
  const end=Math.max(...edges)+t.tail_ps;
  // Start with short steps after each pulse, also in a long inter-pulse gap.
@@ -88,7 +90,9 @@ function trace(p,g,l,t,opt,d,dc,h=null){
  const random=t.shotSeed?require("./shot.js").sampler(t.shotSeed,p,g,opt):null;
  const all=[1,1,1,1,1];
  const thermal=h?require("./mosheat.js").make(p,g,opt,h):null;
+ const fca=h?.fca?require("./intraband.js").make(p,g,opt,h.fca,dc,t.cycles):null;
  let thermalRow=thermal?{dT_K:0,channel_K:0,hot_fJ:0,lattice_fJ:0,outHeat_fJ:0}:null;
+ if(fca)thermalRow.fca_fJ=0;
  let work_fJ=0;
  const full=t.detail==="full",keep=t.detail!=="summary";
  const node=t.terminal==="D"?"drain":"source",idx=D.terms.indexOf(t.terminal);
@@ -126,11 +130,19 @@ function trace(p,g,l,t,opt,d,dc,h=null){
      const w=weights[b],density=opt.density[b];
      for(let k=0;k<g.k;k++)add[k]+=density[k]*w;
    }
+   let trial=null;
+   const empty=random&&prev===dc&&random.report.born===0;
    if(thermal){
-     thermalRow=random?thermal.advance(edges[j],dt,all,random.density):thermal.advance(edges[j],dt,weights);
+     // Use midpoint carrier densities in the Drude loss. When mobility
+     // changes, correct transport once with the updated lattice temperature.
+     if(fca&&h.fca.mode==="dynamic"&&(weights[0]||weights[1])&&!empty)
+       trial=d.evolve(prev,dt,add);
+     const extra=fca?fca.advance(weights,prev,trial??prev):null;
+     thermalRow=thermal.advance(edges[j],dt,random?all:weights,random?.density,extra);
+     if(fca)thermalRow.fca_fJ=fca.stats.absorbed_fJ;
      if(h.mobilityExponent)d.thermalMobility(thermal.H,h);
    }
-   const s=random&&prev===dc&&random.report.born===0?dc:d.evolve(prev,dt,add);
+   const s=empty&&!(fca&&h.mobilityExponent)?dc:trial&&!h.mobilityExponent?trial:d.evolve(prev,dt,add);
    // Potential of the back gate can differ from that of a selective tie.
    const bodyPlate=p.stack==="soi"?p.back_V:p.body_V;
    work_fJ+=dt*((s.bias.source??0)*s.current[0]+s.bias.drain*s.current[1]-p.drain_V*dc.current[1]+
@@ -197,6 +209,7 @@ function trace(p,g,l,t,opt,d,dc,h=null){
    maxExcessH:maxDeltaP,maxExcessN:maxDeltaN,minExcessH:minDeltaP,minExcessN:minDeltaN,maxSurface_mV:highest*1e3,
    finalH:prev.nh-dc.nh,finalN:prev.ne-dc.ne,finalCaptured:prev.occupied-dc.occupied,ports,balance};
  if(random)report.shot=random.report;
+ if(fca)report.fca=fca.stats;
  if(t.cycles>1)report.cycles=history;
  if(thermal){
    report.thermal=thermal.stats;
@@ -208,9 +221,12 @@ function trace(p,g,l,t,opt,d,dc,h=null){
      peakDn_cm3:(peakState.y[3*i+1]-dc.y[3*i+1])*1e18,
      peakDp_cm3:(peakState.y[3*i+2]-dc.y[3*i+2])*1e18,
      peakPhi_mV:(peakState.y[3*i]-dc.y[3*i])*vt*1e3,
+     finalDn_cm3:(prev.y[3*i+1]-dc.y[3*i+1])*1e18,
+     finalDp_cm3:(prev.y[3*i+2]-dc.y[3*i+2])*1e18,
      bodyDelta_cm3:(peakHole.y[3*i+2]-dc.y[3*i+2])*1e18,
      finalDf:prev.f[i]-dc.f[i]})):[];
  if(thermal)for(let i=0;i<fields.length;i++)fields[i].peakTemperature_K=thermal.highest[i];
+ if(fca)for(let i=0;i<fields.length;i++)fields[i].fca_J_cm3=fca.total[i];
  return {report,rows,fields};
 }
 module.exports={settings,fraction,timeline,filter,trace};

@@ -30,6 +30,7 @@ function dual(raw){
  if(p.stack==="bulk"&&!Object.hasOwn(raw.device,"body"))p.body="tied";
  delete p.channel;
  const cfg={...raw,device:flip(p)};
+ if(raw.heat?.fca)cfg.heat={...raw.heat,fca:require("./intraband.js").invert(raw.heat.fca)};
  if(raw.aging!==undefined){
    if(!raw.aging||typeof raw.aging!=="object"||Array.isArray(raw.aging))throw Error("Invalid aging");
    cfg.aging=invertAge(raw.aging);
@@ -38,11 +39,15 @@ function dual(raw){
 }
 function physical(config){
  const cfg={...config,device:{...flip(config.device),channel:"p"}};
+ if(config.heat?.fca)cfg.heat={...config.heat,fca:require("./intraband.js").invert(config.heat.fca)};
  if(cfg.aging)cfg.aging=invertAge(cfg.aging);
  return cfg;
 }
 function reflectTransient(r,rows){
  if(!r)return;
+ if(r.fca){
+   exchange(r.fca,"sigma_n_cm2","sigma_p_cm2");exchange(r.fca,"electron_fJ","hole_fJ");
+ }
  for(const v of Object.values(r.ports))opposite(v,["dc_mA","peak_mA","last_mA","Q_fC","transport_fC",
    "displacement_fC","gain","readPeak_mA","readQ_fC","readLast_mA"]);
  opposite(r.circuit,["supply_V","peak_mV","supply_fC","final_mV"]);
@@ -78,6 +83,7 @@ function convert(result){
    opposite(v,["potential_V","peakPhi_mV","doping_cm3"]);
    exchange(v,"n_cm3","p_cm3");
    if("peakDn_cm3" in v)exchange(v,"peakDn_cm3","peakDp_cm3");
+   if("finalDn_cm3" in v)exchange(v,"finalDn_cm3","finalDp_cm3");
  }
  return result;
 }

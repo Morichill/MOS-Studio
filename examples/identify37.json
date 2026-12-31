@@ -1,0 +1,110 @@
+{
+  "device": {
+    "stack": "soi"
+  },
+  "aging": {
+    "pulses": 1000000,
+    "volumeFraction": 0.00007,
+    "interfaceFraction": 0.0007,
+    "oxideSheet_cm2": 20000000000
+  },
+  "maxIterations": 12,
+  "points": [
+    {
+      "gate_V": 0.09999999999999999,
+      "drain_V": 0.5,
+      "before_mA": 7.599544648745395e-8,
+      "after_mA": 2.9576295580346524e-8,
+      "sigmaLog": 0.01,
+      "holdout": false
+    },
+    {
+      "gate_V": 0.19999999999999998,
+      "drain_V": 0.5,
+      "before_mA": 0.00000186498768717428,
+      "after_mA": 6.381712443012034e-7,
+      "sigmaLog": 0.01,
+      "holdout": false
+    },
+    {
+      "gate_V": 0.3,
+      "drain_V": 0.5,
+      "before_mA": 0.00004730025927949523,
+      "after_mA": 0.000015508839978937176,
+      "sigmaLog": 0.01,
+      "holdout": true
+    },
+    {
+      "gate_V": 0.39999999999999997,
+      "drain_V": 0.5,
+      "before_mA": 0.0008928056253486075,
+      "after_mA": 0.00034090618062727836,
+      "sigmaLog": 0.01,
+      "holdout": false
+    },
+    {
+      "gate_V": 0.5,
+      "drain_V": 0.5,
+      "before_mA": 0.005999262984141669,
+      "after_mA": 0.0032352201759700268,
+      "sigmaLog": 0.01,
+      "holdout": false
+    },
+    {
+      "gate_V": 0.6,
+      "drain_V": 0.5,
+      "before_mA": 0.018086798599314644,
+      "after_mA": 0.012106426316748005,
+      "sigmaLog": 0.01,
+      "holdout": true
+    },
+    {
+      "gate_V": 0.7000000000000001,
+      "drain_V": 0.5,
+      "before_mA": 0.037182875131580924,
+      "after_mA": 0.027121180382458025,
+      "sigmaLog": 0.01,
+      "holdout": false
+    },
+    {
+      "gate_V": 0.7999999999999999,
+      "drain_V": 0.5,
+      "before_mA": 0.062375555536719716,
+      "after_mA": 0.04909703911415064,
+      "sigmaLog": 0.01,
+      "holdout": false
+    },
+    {
+      "gate_V": 0.8999999999999999,
+      "drain_V": 0.5,
+      "before_mA": 0.09196922219040769,
+      "after_mA": 0.07517544505634295,
+      "sigmaLog": 0.01,
+      "holdout": true
+    },
+    {
+      "gate_V": 1,
+      "drain_V": 0.5,
+      "before_mA": 0.12345613941289149,
+      "after_mA": 0.10196592154819813,
+      "sigmaLog": 0.01,
+      "holdout": false
+    },
+    {
+      "gate_V": 1.0999999999999999,
+      "drain_V": 0.5,
+      "before_mA": 0.1548203709301512,
+      "after_mA": 0.13390108705005482,
+      "sigmaLog": 0.01,
+      "holdout": false
+    },
+    {
+      "gate_V": 1.2,
+      "drain_V": 0.5,
+      "before_mA": 0.18509581224283994,
+      "after_mA": 0.16009375676074183,
+      "sigmaLog": 0.01,
+      "holdout": true
+    }
+  ]
+}
