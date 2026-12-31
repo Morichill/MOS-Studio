@@ -18,7 +18,7 @@ if (!$WixDir) {
     Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
 }
 $WixDir = (Resolve-Path -LiteralPath $WixDir).Path
-$version = '2.16.0'
+$version = '2.17.0'
 & (Join-Path $root 'desktop\build.ps1')
 $msi = Join-Path $out "MOS-Studio-$version.msi"
 # Per-user component identity follows the installed relative path.
@@ -39,7 +39,7 @@ $groups = [ordered]@{
         'data\front-delay.csv','data\front-variants.csv','data\split-delay.csv','data\split-variants.csv','data\split-bounds.csv',
         'data\rev25.json','data\kin-axis.csv','data\kin-base.csv','data\kin-compare.csv','data\kin-cycle.csv','data\kin-density.csv','data\kin-probe.csv','data\kin-time.csv','data\kin-transport.csv','data\kin-variants.csv','data\wang-grid.csv','data\wang-fine-grid.csv','data\wang-weak-grid.csv','data\causal-base.csv','data\causal-fine.csv','data\causal-control.csv','data\causal-weak.csv','data\causal-moderate.csv','data\surface-base.csv','data\surface-window.csv','data\surface-mesh.csv','data\surface-weak.csv','data\surface-dose.csv','data\surface-reference.csv',
         'data\full-base.csv','data\full-window.csv','data\full-mesh.csv','data\full-weak.csv','data\full-deep-weak.csv','data\full-adaptive.csv','data\radial30-strong.csv','data\radial30-delay.csv','data\radial30-weak.csv','data\radial30-linear.csv','data\radial30-phase.csv','data\radial30-entrance.csv','data\radial30-reference.csv','data\pupil31-linear.csv','data\pupil31-weak.csv','data\pupil31-positive.csv','data\pupil31-corrected.csv','data\pupil31-pupil.csv','data\pupil31-delay.csv','data\pupil31-delay-fine.csv','data\radiation32.csv','data\track32-front.csv','data\track32-rear.csv','data\ramo32-front.csv','data\ramo32-rear.csv','data\photo32.csv','data\tct32.csv','data\scan32.csv','data\oxide32.csv','data\emission32.csv','data\slab32.csv','data\photon32.csv','data\linear32.csv','data\strong32.csv','data\strong32-status.json','data\full-controls.csv','data\full-reference.csv')
-    'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf','docs\Wang-2.13.pdf','docs\Wang-2.14.pdf','docs\Wang-2.15.pdf','docs\Wang-2.16.pdf')
+    'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf','docs\Wang-2.13.pdf','docs\Wang-2.14.pdf','docs\Wang-2.15.pdf','docs\Wang-2.16.pdf','docs\MOS-2.17.pdf')
     'ExamplesDir' = @(Get-ChildItem (Join-Path $root 'examples') -File | Where-Object Extension -In '.json','.csv' | Sort-Object Name | ForEach-Object {'examples\'+$_.Name})
     'LegacyDir' = @('legacy\MOS-Studio.html')
     'OldPdfDir' = @('legacy\output\pdf\MOS-study.pdf')
@@ -50,6 +50,7 @@ $groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*34*.csv' -
 $groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*35.csv' -File | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
 $groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*36.csv' -File | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
 $groups.DataDir += 'data\wang36-s4.csv'
+$groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*37.csv' -File | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
 $parts = @()
 $refs = @()
 foreach ($group in $groups.GetEnumerator()) {
@@ -70,7 +71,7 @@ foreach ($group in $groups.GetEnumerator()) {
 }
 $xml = @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-<Product Id="D4823201-915B-43FD-BA31-7B7D18DC0B5A" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
+<Product Id="2855B028-63A7-4F60-8F90-E9257C69C6E3" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
  <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="MOS Studio $version - offline silicon simulator"/>
  <MajorUpgrade DowngradeErrorMessage="A newer MOS Studio is already installed."/>
  <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
@@ -92,6 +93,8 @@ $xml = @"
  <DirectoryRef Id="StudioMenu">
   <Component Id="Shortcuts" Guid="54AC08B0-02E1-48DF-8B1B-7745300FEC5A">
    <Shortcut Id="Launch" Name="MOS Studio" Target="[INSTALLDIR]MOS-Studio.exe" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="MosLab" Name="MOS Studio - MOS 2D" Target="[INSTALLDIR]MOS-Studio.exe" Arguments="--mos" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="MosReport" Name="MOS Studio - MOS" Target="[DocsDir]MOS-2.17.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Wang" Name="MOS Studio - Wang" Target="[DocsDir]Wang-2.16.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Manual" Name="MOS Studio - Tutorial" Target="[DocsDir]Tutorial.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Report" Name="MOS Studio - Physics" Target="[DocsDir]Physics.pdf" WorkingDirectory="INSTALLDIR"/>
@@ -122,12 +125,13 @@ if ($LASTEXITCODE) { throw 'WiX linker failed' }
 # The portable package shares the MSI manifest, except the historical v1 files.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = Join-Path $out "MOS-Studio-$version-win.zip"
-$items = @('README.md', 'data\README.md')
+$items = @('README.md', 'data\README.md','docs\MOS-2.17.md','CONTRIBUTING.md')
 foreach ($key in 'INSTALLDIR','ExamplesDir','DataDir','DocsDir') { $items += $groups[$key] }
 foreach ($shot in 'depth','iv','memory','record') { $items += "docs\figures\v33\$shot.png" }
 foreach ($shot in 'train','scatter','layer','delays') { $items += "docs\figures\v34\$shot.png" }
 foreach ($shot in 'optics','screen','camera','pulse','gate') { $items += "docs\figures\v35\$shot.png" }
 foreach ($shot in 'bands','lifetime','heating','suppression','s4') { $items += "docs\figures\v36\$shot.png" }
+foreach ($shot in 'current','terminals','charge','transfer','pairs','potential','thermal','pmos','load','teng','retest','layers','superposition','density','fit','fca','borzdov','channel','dp','end-p') { $items += "docs\figures\v37\$shot.png" }
 $tmp = "$zip.$([guid]::NewGuid()).tmp"
 $archive = [IO.Compression.ZipFile]::Open($tmp, 'Create')
 try {

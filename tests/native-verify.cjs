@@ -118,4 +118,51 @@ for(const [i,v] of decay.entries()){
  checkModel(v.time_ps,refS4[i].time_ps);checkModel(v.wang_1e18,refS4[i].wang);
  checkModel(v.observed_1e18,refS4[i].observed18);
 }
-console.log("Native outputs verified: 18 views, S4-1 decay, band kinetics, optics, camera, field, defects, scatter fit, currents and CLI import.");
+const screens="current terminals charge balance transfer log out mobility pairs potential sites load teng teng-off thermal work heatmap retest dn dp end-n end-p".split(" ");
+for(const screen of screens)assert.ok(fs.statSync(path.join(process.argv[2],"mos-"+screen+".png")).size>25000,screen);
+for(const [id,k,source,key] of [
+ ["current","soi","trace37","dID_mA"],["thermal","soi","trace37","dT_K"],
+ ["transfer","soi","transfer37","after_mA"],["out","soi","output37","before_mA"],
+ ["potential","bulk","fields37","peakPhi_mV"],["pairs","bulk","fields37","generated_cm3"],
+ ["dn","soi","fields37","peakDn_cm3"],["dp","soi","fields37","peakDp_cm3"],
+ ["end-n","soi","fields37","finalDn_cm3"],["end-p","soi","fields37","finalDp_cm3"],
+ ["sites","soi","fields37","created_cm3"],["heatmap","soi","fields37","peakTemperature_K"]
+]){
+ const actual=exported("mos-"+id),expected=read(source).filter(r=>r.name===k);
+ assert.equal(actual.length,expected.length);
+ for(const [j,row] of actual.entries())assert.equal(+row[key],expected[j][key]);
+}
+const negative=exported("mos-pmos");
+assert.equal(negative.length,25);
+assert.equal(Number(negative.at(-1).gate_V),-1.2);
+assert.ok(Number(negative.at(-1).before_mA)<0);
+const repeat=exported("mos-retest"),post=read("post37").filter(r=>r.name==="soi");
+for(const [i,row] of repeat.entries())assert.equal(+row.postD_mA,post[i].dID_mA);
+const live=exported("mos-live");
+assert.ok(live.length>100&&live.some(r=>Math.abs(+r.load_mV)>.001));
+assert.ok(live.every(r=>Math.abs(+r.kcl_mA)<1e-8&&Math.abs(+r.load_mV+50*r.supply_mA)<1e-6));
+const parts=exported("mos-layers"),sum=exported("mos-superposition");
+assert.equal(parts.length,4);
+assert.deepEqual(exported("mos-density"),parts);
+for(const z of parts){
+ assert.ok(+z.to_nm>+z.from_nm);
+ assert.ok(Math.abs(+z.per_um-1e3*z.QD_fC/(+z.to_nm-z.from_nm))<1e-10);
+}
+assert.equal(live.length,sum.length);
+assert.equal(+sum.at(-1).full_fC,+live.at(-1).QD_fC);
+assert.ok(Math.abs(+sum.at(-1).sum_fC-parts.reduce((a,r)=>a+Number(r.QD_fC),0))<1e-10);
+assert.ok(+live.at(-1).fca_fJ>0);
+for(const name of ["layers","superposition","density","fit","fca","borzdov","channel"])
+ assert.ok(fs.statSync(path.join(process.argv[2],"mos-"+name+".png")).size>25000,name);
+const cal=exported("mos-fit");
+assert.equal(cal.length,8);
+assert.equal(cal.filter(a=>+a.holdout).length,3);
+assert.ok(cal.filter(a=>!+a.holdout).every(a=>Math.abs(+a.residual)<.001));
+assert.ok(cal.filter(a=>+a.holdout).every(a=>Math.abs(+a.residual)>.75&&Math.abs(+a.residual)<1.25));
+const aperture=exported("mos-borzdov");
+const pulse=read("borzdov37").find(r=>r.name==="bz532v50_base");
+assert.ok(Math.abs(Math.max(...aperture.map(a=>+a.dID_mA))-pulse.increment_mA)<1e-8);
+assert.ok(Math.abs(+aperture.at(-1).QD_fC-pulse.QD_fC)<1e-8);
+const holes=exported("mos-channel").filter(a=>Math.abs(+a.x_nm)<25).reduce((s,a)=>s+(+a.peakDp_cm3)*a.dx_nm*a.dz_nm*1e-18,0);
+assert.ok(Math.abs(holes-read("channel37").find(r=>r.time===2&&r.name==="bz532v50_base").holes)<1e-7);
+console.log("46 native views checked, including JSON reload, live circuit, layers, pulse pair, IV calibration and gate illumination.");

@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using System.Reflection;
-[assembly: AssemblyVersion("2.16.0.0")]
+[assembly: AssemblyVersion("2.17.0.0")]
 [assembly: AssemblyTitle("MOS Studio · Wang")]
 [assembly: AssemblyProduct("MOS Studio")]
 [assembly: AssemblyCompany("Morichill")]
@@ -164,7 +164,7 @@ sealed class Studio:Form {
         b.Cursor=Cursors.Hand;b.Click+=click;parent.Controls.Add(b);
     }
     public Studio(){
-        Text="MOS Studio 2.16   /   Объёмный кремний";
+        Text="MOS Studio 2.17   /   Объёмный кремний";
         Font=Regular;BackColor=Paper;ForeColor=Ink;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(1160,722);MinimumSize=new Size(Width,745);
@@ -173,6 +173,9 @@ sealed class Studio:Form {
         TextAt(header,"MOS Studio",24,9,175,46,Title,Color.White);
         TextAt(header,"КРЕМНИЙ    /    1550 нм    /    NA 0,85    /    300 мкм",212,12,470,44,Regular,Color.FromArgb(170,215,212));
         TextAt(header,"WANG   ·   2025",975,14,170,40,Bold,Color.White).Anchor=AnchorStyles.Top|AnchorStyles.Right;
+        ActionButton(header,new Button(),"МОП  ·  2D",781,16,155,delegate{
+            using(var mos=new MosLab()){mos.ShowDialog(this);}
+        });
         ActionButton(this,fit,"Порог записи",24,88,148,delegate{Switch(false);});
         ActionButton(this,heat,"Нагрев по глубине",180,88,173,delegate{Switch(true);});
         ActionButton(this,plasma,"Распад плазмы",361,88,149,delegate{Switch(false,true);});
@@ -419,6 +422,7 @@ sealed class Studio:Form {
         Directory.CreateDirectory(folder);
         using(var train=new Incubation()){train.Verify(folder);}
         using(var optics=new Plasma()){optics.Verify(folder);}
+        using(var mos=new MosLab()){mos.Verify(folder);}
         foreach(string value in new[]{"record","depth","memory","iv"}){
             Switch(value=="depth",value=="memory",value=="iv");
             Refresh();
@@ -451,6 +455,10 @@ sealed class Studio:Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try{
+            if(args.Length==1&&args[0]=="--mos"){
+                using(var lab=new MosLab())Application.Run(lab);
+                return 0;
+            }
             using(var view=new Studio()){
                 if(args.Length==2&&args[0]=="--verify")view.Verify(args[1]);
                 else Application.Run(view);

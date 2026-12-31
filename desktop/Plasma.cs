@@ -54,7 +54,7 @@ sealed class Plasma:Form {
         c.ValueChanged+=delegate{UpdateCurve();};
     }
     public Plasma(){
-        Text="MOS Studio 2.16   /   Плотная плазма в Si";
+        Text="MOS Studio 2.17   /   Плотная плазма в Si";
         Font=new Font("Segoe UI",10);FormBorderStyle=FormBorderStyle.FixedSingle;
         StartPosition=FormStartPosition.CenterParent;AutoScaleMode=AutoScaleMode.None;
         ClientSize=new Size(1110,678);MaximizeBox=false;BackColor=Color.FromArgb(241,246,247);

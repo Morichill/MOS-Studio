@@ -25,5 +25,10 @@ $bandRuns = Join-Path $Tables 'runs36.csv'
 $bandDepth = Join-Path $Tables 'layers36.csv'
 $curve = Join-Path $Tables 's4curve36.csv'
 $scores = Join-Path $Tables 's4fit36.csv'
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" "/resource:$bands,bands36" "/resource:$curve,s4curve" "/resource:$scores,s4fit" "/resource:$bandRuns,runs36" "/resource:$bandDepth,depth36" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll $source $extra $plasma
+$lab = Join-Path $PSScriptRoot 'MosLab.cs'
+$fit = Join-Path $PSScriptRoot 'MosFit.cs'
+$editor = Join-Path $PSScriptRoot 'MosInput.cs'
+$plot = Join-Path $PSScriptRoot 'MosPlot.cs'
+$resources = @('metrics','trace','fields','output','transfer','post','comparison') | ForEach-Object { "/resource:$(Join-Path $Tables ($_.ToString()+'37.csv')),$($_)37" }
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" "/resource:$bands,bands36" "/resource:$curve,s4curve" "/resource:$scores,s4fit" "/resource:$bandRuns,runs36" "/resource:$bandDepth,depth36" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll $resources $source $extra $plasma $plot $lab $editor $fit
 if ($LASTEXITCODE) {throw "Windows application build failed"}
