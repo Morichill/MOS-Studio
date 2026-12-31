@@ -1,0 +1,67 @@
+"""Audit the local source links and the standalone and combined MOS report."""
+from pathlib import Path
+import re
+from pypdf import PdfReader
+
+ROOT = Path(__file__).resolve().parents[1]
+OFFSET = 217
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def verify_links():
+    count = 0
+    for name in ("README.md", "data/README.md", "CONTRIBUTING.md", "docs/MOS-2.17.md"):
+        source = ROOT / name
+        for link in re.findall(r"\]\(([^)]+)\)", source.read_text(encoding="utf-8")):
+            if ":" in link or link.startswith("#"):
+                continue
+            target = (source.parent / link.partition("#")[0]).resolve()
+            check(target.is_relative_to(ROOT) and target.exists(), f"{name}: {link}")
+            count += 1
+    print(f"Checked {count} local Markdown links")
+
+
+def jump(book, page, bottom, destination):
+    links = [a.get_object() for a in book.pages[page]["/Annots"]]
+    area = [60, bottom, 540, bottom + 26]
+    targets = [a["/Dest"][0].idnum for a in links if list(a.get("/Rect", [])) == area]
+    check(targets == [book.pages[destination].indirect_reference.idnum], f"Link on p. {page + 1}")
+
+
+def citations(page):
+    return [item["/A"]["/URI"] for item in (a.get_object() for a in page.get("/Annots", []))
+            if item.get("/A") and "/URI" in item["/A"]]
+
+
+def verify_pdf():
+    study = PdfReader(ROOT / "docs" / "MOS-2.17.pdf")
+    book = PdfReader(ROOT / "docs" / "Physics.pdf")
+    try:
+        count = len(study.pages)
+        check(count == 70 and len(study.outline) == count, "Missing section or bookmark")
+        check(len(book.pages) == OFFSET + count, "Missing chapters or repeated appendix")
+        check(book.metadata.get("/MOSLinks") == "2.17", "Stale PDF metadata")
+        jump(book, 0, 53, OFFSET)
+        jump(book, 130, 131, 138)
+        cover = book.pages[0].extract_text()
+        check(f"218–{OFFSET + count}" in cover, "Stale page range on cover")
+        for i, page in enumerate(study.pages):
+            local = page.extract_text()
+            check(len(local) > 650 and "\ufffd" not in local, f"Text on p. {i+1}")
+            check(local == book.pages[OFFSET+i].extract_text(), f"Different content on p. {i+1}")
+            check(study.get_destination_page_number(study.outline[i]) == i, f"Bookmark {i+1}")
+        refs = citations(study.pages[-1])
+        check(len(refs) >= 11 and refs == citations(book.pages[-1]), "Incomplete source links")
+        print(f"Checked {count} pages, {len(refs)} references, cover and cross-references")
+    finally:
+        study.close()
+        book.close()
+
+
+if __name__ == "__main__":
+    verify_links()
+    verify_pdf()

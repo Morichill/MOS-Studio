@@ -116,6 +116,8 @@ def open_report(pdf,version,title,code,footer):
         rule(L,y,R,y);y+=12
     def graph(curves,xx,yy,xt,yt,xunit,yunit,h=150,points=False):
         nonlocal y
+        if not curves or any(not data for _,_,data in curves):
+            raise ValueError(('missing curve',page))
         a=L+40;b=R-12;top=y+24;bottom=top+h
         u=lambda x:a+(x-xx[0])*(b-a)/(xx[1]-xx[0])
         v=lambda z:bottom-(z-yy[0])*h/(yy[1]-yy[0])
@@ -147,4 +149,18 @@ def open_report(pdf,version,title,code,footer):
         done()
         p.save()
         return page
-    return SimpleNamespace(head=head,para=para,box=box,note=note,sub=sub,eq=eq,table=table,graph=graph,save=save)
+    def example(file):
+        nonlocal y
+        from reportlab.lib.utils import ImageReader
+        img=ImageReader(str(file))
+        w,h=img.getSize()
+        height=D*h/w
+        p.drawImage(img,L,H-y-height,width=D,height=height)
+        y+=height+11
+    def reference(title,url):
+        nonlocal y
+        start=y
+        para(title,9.7,'A',blue,7)
+        p.linkURL(url,(L,H-y+6,R,H-start),relative=0,thickness=0)
+    return SimpleNamespace(head=head,para=para,box=box,note=note,sub=sub,eq=eq,table=table,graph=graph,
+                           save=save,example=example,reference=reference)
