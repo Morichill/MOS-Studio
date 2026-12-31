@@ -1,0 +1,48 @@
+{
+  "device": {
+    "stack": "soi",
+    "gate_nm": 45,
+    "width_um": 1,
+    "extension_nm": 65,
+    "junction_nm": 24,
+    "film_nm": 60,
+    "box_nm": 145,
+    "oxide_nm": 2,
+    "gradient_nm": 4,
+    "acceptors_cm3": 300000000000000000,
+    "donors_cm3": 3000000000000000000,
+    "work_V": -0.83,
+    "nx": 10,
+    "access": 6,
+    "nz": 14,
+    "mobility_n": 270,
+    "mobility_p": 100,
+    "gate_V": 0,
+    "drain_V": 0.6
+  },
+  "light": {
+    "energy_pJ": 121,
+    "fwhm_ps": 0.15,
+    "waist_um": 1.1041183403744248,
+    "focus_um": 0.04,
+    "lambda_nm": 1260,
+    "offset_um": 0,
+    "cap_n": 2,
+    "cap_k": 4
+  },
+  "fingers": 20,
+  "pitch_um": 0.175,
+  "groups": 3,
+  "emc": {
+    "seed": 2027,
+    "dt_fs": 2,
+    "weight": 6,
+    "relax_ps": 4,
+    "end_ps": 20,
+    "bin_fs": 250,
+    "detail": "mechanisms",
+    "minPhoto": 1,
+    "integrator": "split",
+    "pairs": "mobile"
+  }
+}

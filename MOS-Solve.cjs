@@ -6784,17 +6784,22 @@ function pulse(p,g,l,cfg,optical=I.illuminate(p,g,l)){
    const energy=Math.max(0,(m<2?1:2)*report.photon/q-Eg);
    const mac=Math.max(cfg.minPhoto,Math.ceil(count/cfg.weight));
    if(!Number.isSafeInteger(mac)||source.length+mac>cfg.capacity/2)throw Error("Optical ensemble exceeds capacity");
-   const weight=count/mac;
-   components.push({slot:m,pairs:count,particles:mac,weight,energy_eV:energy});
+   const equal=cfg.pairs&&cfg.pairs!=="none";
+   const weight=equal?cfg.weight:count/mac;
+   const component={slot:m,pairs:count,particles:mac,weight,energy_eV:energy};
+   if(equal)component.lastWeight=count-(mac-1)*weight;
+   components.push(component);
    for(let i=0;i<mac;i++){
-     const [x,z]=at(g,V.pick(cdf,(i+rand())/mac),rand);
+     const w=equal&&i===mac-1?component.lastWeight:weight;
+     const fraction=equal?(i*weight+rand()*w)/count:(i+rand())/mac;
+     const [x,z]=at(g,V.pick(cdf,fraction),rand);
      let t;
      if(clock.rect)t=rand()-.5;
      else do{
        t=Math.sqrt(-Math.log(rand())/(4*Math.LN2))*Math.cos(2*Math.PI*rand());
      }while(Math.abs(t)>3);
      const [electron,hole]=pair(energy,rand);
-     source.push({x,z,electron,hole,weight,time:clock.t+t*clock.w,
+     source.push({x,z,electron,hole,weight:w,time:clock.t+t*clock.w,
                   tag:hash(source.length^cfg.seed^0xf1ed1e5d)});
    }
  }
@@ -6811,14 +6816,16 @@ function baths(device,cfg){
    for(let sign=0;sign<2;sign++){
      const values=sign?h:n,expected=values.reduce((sum,z)=>sum+z,0);
      if(!expected)continue;
-     const count=Math.ceil(expected/cfg.weight),weight=expected/count;
+     const equal=cfg.pairs&&cfg.pairs!=="none";
+     const count=Math.ceil(expected/cfg.weight),weight=equal?cfg.weight:expected/count;
      if(count>cfg.capacity)throw Error("Initial ensemble exceeds capacity");
      let a=0,limit=values[0];
      for(let i=0;i<count;i++){
-       const value=(i+rand())*weight;
+       const w=equal&&i===count-1?expected-i*weight:weight;
+       const value=equal?i*weight+rand()*w:(i+rand())*weight;
        while(a<g.k-1&&value>limit)limit+=values[++a];
        const [x,z]=at(g,a,rand);
-       bank.add(x,z,V.thermal(bath[sign],rand),weight,hash(++id^cfg.seed),0);
+       bank.add(x,z,V.thermal(bath[sign],rand),w,hash(++id^cfg.seed),0);
      }
    }
  }
@@ -6868,7 +6875,7 @@ const bands=Array.from({length:8},(_,id)=>{
  const mass=i=>hole?(id===6?.49:.16):(i===axis?.916:.19);
  const speed=i=>C/Math.sqrt(mass(i));
  return {id,hole,alpha:hole?0:.5,md:Math.cbrt(mass(0)*mass(1)*mass(2)),
-         vx:speed(0),vy:speed(1),vz:speed(2)};
+         vx:speed(0),vy:speed(1),vz:speed(2),mx:mass(0),my:mass(1),mz:mass(2)};
 });
 const gamma=(e,a)=>e*(1+a*e);
 const energy=(p2,a)=>2*p2/(1+Math.sqrt(1+4*a*p2));
@@ -6982,6 +6989,160 @@ function otherValley(id,u){
  return ((id&~1)+2+Math.floor(4*u))%6;
 }
 module.exports={bands,gamma,energy,dos,mechanisms,impurity,makeTables,thermal,reservoir,pick,otherValley};
+
+},
+"src/coulomb.js":function(module,require){
+"use strict";
+// Optional direct simulation Monte Carlo (DSMC) binary collisions.
+// The geometry remains 2D; pair kinematics and the cross section are 3D.
+// Momenta are relative to valley extrema. Only intravalley transitions.
+const {q,e0,kB,h}=require("./physics.js");
+const V=require("./valleys.js"),{stream,hash}=require("./inject.js");
+const m0=9.1093837015e-31,hbar=h/(2*Math.PI),epsilon=11.7*e0;
+const A=q*q/(4*Math.PI*epsilon);
+const root=V.bands.map(b=>[Math.sqrt(b.mx),Math.sqrt(b.my),Math.sqrt(b.mz)]);
+const reduced=(a,b)=>a*b/(a+b);
+const maxReduced=m0*.49/2;
+const leading=4*Math.PI*maxReduced*A*A/(hbar**3)*1e12;
+// g in m/s and kappa in 1/m. The rate coefficient is in units of
+// 10^-12 m^3/s, so multiplication by density/10^24 gives 1/ps.
+// For a screened potential A exp(-kappa r)/r, sigma*g is maximal
+// when 2 mu g / hbar = kappa. The heaviest DOS mass is 0.49 m0.
+function kernel(g,mu,kappa){
+ const x=2*mu*g/(hbar*kappa);
+ return (mu/maxReduced)*2*x/(1+x*x);
+}
+const majorant=kappa=>leading/(kappa*kappa*kappa);
+function turn(x,y,z,cos,phi){
+ const r2=x*x+y*y,l=Math.sqrt(r2+z*z);
+ const sin=Math.sqrt(Math.max(0,1-cos*cos)),a=sin*Math.cos(phi),b=sin*Math.sin(phi);
+ if(r2<1e-20*l*l||!l)return [l*a,l*b,z*cos];
+ const r=Math.sqrt(r2),f=z*a/r,t=l*b/r;
+ return [x*(cos+f)-y*t,y*(cos+f)+x*t,z*cos-r*a];
+}
+// In the parabolic limit the rotated relative momentum is exact.
+// With non-parabolic bands rotate in the local dynamic-mass metric,
+// then rescale the equal and opposite momentum transfers to enforce
+// the two exact Kane energies. No interpolation between valleys.
+function rescale(e1,e2,a1,a2,x1,x2,y1,y2){
+ if(!a1&&!a2)return 1;
+ const g1=V.gamma(e1,a1),g2=V.gamma(e2,a2);
+ // Divide the energy residual by the trivial root at zero. Use the
+ // rationalized difference to retain accuracy for small deflections.
+ function ratio(t){
+   const f1=V.energy(Math.max(0,g1+t*(x1+t*y1)),a1);
+   const f2=V.energy(Math.max(0,g2+t*(x2+t*y2)),a2);
+   const d1=1+a1*(e1+f1),d2=1+a2*(e2+f2);
+   return -(x1*d2+x2*d1)/(y1*d2+y2*d1);
+ }
+ let t=1;
+ for(let j=0;j<12;j++){
+   const next=ratio(t);
+   if(Math.abs(t-next)<1e-13)return next;
+   t=next;
+ }
+ let lo=0,hi=2;
+ while(hi<256&&hi<ratio(hi))hi*=2;
+ if(hi<ratio(hi))throw Error("Energy bracket lost in binary scattering");
+ for(let j=0;j<54;j++){
+   const mid=.5*(lo+hi);
+   if(mid<ratio(mid))lo=mid;else hi=mid;
+ }
+ return .5*(lo+hi);
+}
+function scatter(bank,i,j,cos,phi){
+ const {band,PX,PY,PZ}=bank;
+ const b=band[i],c=band[j],a1=V.bands[b].alpha,a2=V.bands[c].alpha;
+ const e1=V.energy(PX[i]**2+PY[i]**2+PZ[i]**2,a1);
+ const e2=V.energy(PX[j]**2+PY[j]**2+PZ[j]**2,a2);
+ const d1=1+2*a1*e1,d2=1+2*a2*e2;
+ const arrays=[PX,PY,PZ],r=[],mu=[];
+ for(let u=0;u<3;u++){
+   const m=root[b][u],n=root[c][u],v=arrays[u];
+   const k=Math.sqrt(reduced(m*m*d1,n*n*d2));
+   mu[u]=k;r[u]=k*(v[i]/(m*d1)-v[j]/(n*d2));
+ }
+ const rotated=turn(r[0],r[1],r[2],cos,phi);
+ let x1=0,x2=0,y1=0,y2=0;
+ const delta=[];
+ for(let u=0;u<3;u++){
+   const k=mu[u]*(rotated[u]-r[u]);
+   delta[u]=k;
+   const a=k/root[b][u],z=-k/root[c][u];
+   x1+=2*arrays[u][i]*a;x2+=2*arrays[u][j]*z;
+   y1+=a*a;y2+=z*z;
+ }
+ if(y1+y2<1e-27)return 0;
+ const t=rescale(e1,e2,a1,a2,x1,x2,y1,y2);
+ if(!(t>0&&Number.isFinite(t)))throw Error("Invalid pair momentum transfer");
+ for(let u=0;u<3;u++){
+   arrays[u][i]+=t*delta[u]/root[b][u];
+   arrays[u][j]-=t*delta[u]/root[c][u];
+ }
+ const after1=V.energy(PX[i]**2+PY[i]**2+PZ[i]**2,a1);
+ const after2=V.energy(PX[j]**2+PY[j]**2+PZ[j]**2,a2);
+ return Math.abs(after1+after2-e1-e2);
+}
+function gas(bank,device,cfg,log){
+ const {band,PX,PY,PZ,cell,W}=bank,{g,p}=device;
+ const rand=stream(hash(cfg.seed^0x9fe18761));
+ const number=new Int32Array(g.k),end=new Int32Array(g.k),indices=new Int32Array(cfg.capacity);
+ const density=new Float64Array(g.k),weight=cfg.weight;
+ const screening=q*q*1e24/(epsilon*kB*p.temperature_K);
+ const all=cfg.pairs==="mobile";
+ const fields=["ee","eh","hh"];
+ Object.assign(log,{ee:0,eh:0,hh:0,pairTrials:0,pairError_eV:0,omittedWeight:0,mobileWeight:0});
+ function prepare(count){
+   density.fill(0);number.fill(0);
+   for(let i=0;i<count;i++){
+     density[cell[i]]+=W[i];
+     if(!all&&band[i]>=6)continue;
+     log.mobileWeight+=W[i];
+     if(W[i]!==weight){log.omittedWeight+=W[i];continue}
+     number[cell[i]]++;
+   }
+   let total=0;
+   for(let a=0;a<g.k;a++){end[a]=total;total+=number[a]}
+   for(let i=0;i<count;i++){
+     if((all||band[i]<6)&&W[i]===weight)indices[end[cell[i]]++]=i;
+   }
+ }
+ const speed=Math.sqrt(2*q/m0);
+ function candidate(i,j,kappa){
+   const b=band[i],c=band[j],mu=m0*reduced(V.bands[b].md,V.bands[c].md);
+   const u=b<6?1/Math.sqrt(1+2*(PX[i]**2+PY[i]**2+PZ[i]**2)):1;
+   const v=c<6?1/Math.sqrt(1+2*(PX[j]**2+PY[j]**2+PZ[j]**2)):1;
+   const x=u*PX[i]/root[b][0]-v*PX[j]/root[c][0];
+   const y=u*PY[i]/root[b][1]-v*PY[j]/root[c][1];
+   const z=u*PZ[i]/root[b][2]-v*PZ[j]/root[c][2];
+   const relative=speed*Math.sqrt(x*x+y*y+z*z);
+   if(rand()>=kernel(relative,mu,kappa))return;
+   const r=(2*mu*relative/(hbar*kappa))**2,s=rand();
+   const cos=1-2*s/(1+r*(1-s));
+   const error=scatter(bank,i,j,cos,2*Math.PI*rand());
+   log.pairError_eV=Math.max(log.pairError_eV,error);
+   log[fields[+(b>=6)+ +(c>=6)]]++;
+ }
+ return function update(count,dt){
+   prepare(count);
+   for(let a=0;a<g.k;a++){
+     const n=number[a];
+     if(n<2)continue;
+     const volume=g.area[a]*p.width_um;
+     const kappa=Math.sqrt(screening*Math.max(cfg.screen_cm3/1e18,density[a]/volume));
+     const mean=.5*n*(n-1)*weight/volume*majorant(kappa)*dt;
+     const first=end[a]-n;
+     let trials=0;
+     for(let time=-Math.log(rand());time<mean;time-=Math.log(rand())){
+       if(++trials>1000*n)throw Error("Excessive number of pair events. Increase screening or reduce time step");
+       const j=Math.floor(rand()*n),l=Math.floor(rand()*(n-1));
+       candidate(indices[first+j],indices[first+(l>=j?l+1:l)],kappa);
+     }
+     log.pairTrials+=trials;
+   }
+ };
+}
+module.exports={kernel,majorant,scatter,gas,maxReduced};
 
 },
 "src/flight.js":function(module,require){
@@ -7105,6 +7266,84 @@ function particles(device,cfg,tables){
    }
  }
  const invStep=1/tables[0].step;
+ // Symmetric field impulsions around a force-free Boltzmann step.
+ // This second integrator is kept separate from move() to provide a
+ // controlled comparison with the frozen-force discretisation.
+ const split=cfg.integrator==="split";
+ const binary=cfg.pairs==="mobile"||cfg.pairs==="electrons"?
+   require("./coulomb.js").gas({PX,PY,PZ,cell,band,W},device,cfg,log):null;
+ function impulse(i,interval,vector){
+   const b=band[i],a=A[i],u=tx[i],v=tz[i],alpha=b<6?.5:0;
+   const scale=(b<6?-.25:.25)*interval;
+   const e0=V.energy(PX[i]*PX[i]+PY[i]*PY[i]+PZ[i]*PZ[i],alpha);
+   PX[i]+=xvel[b]*scale*interpolate(vector.ex,a,u,v);
+   PZ[i]+=zvel[b]*scale*interpolate(vector.ez,a,u,v);
+   const e1=V.energy(PX[i]*PX[i]+PY[i]*PY[i]+PZ[i]*PZ[i],alpha);
+   log.work_eV+=W[i]*(e1-e0);log.max_eV=Math.max(log.max_eV,e1);
+ }
+ // Within the transport operator velocity and hazard are constant
+ // until an event. Traverse voxel faces as well as electrode and oxide
+ // interfaces. The optical depth survives a face crossing unchanged
+ // apart from the hazard accumulated on the travelled segment.
+ function traverse(i,dt,into){
+   let left=start[i]>0?start[i]:dt;
+   impulse(i,left,field);
+   let ix=(cell[i]/nz)|0,iz=cell[i]%nz;
+   rng=state[i];
+   let trials=0;
+   do{
+     if(++trials>256)throw Error("Too many interface events. Decrease dt_fs");
+     const b=band[i],t=tables[b],alpha=b<6?.5:0;
+     const px=PX[i],py=PY[i],pz=PZ[i],p2=px*px+py*py+pz*pz;
+     const e=V.energy(p2,alpha),bin=Math.min(t.last,Math.round(e*invStep));
+     if(e>4)log.upperTable++;
+     const rate=t.rates[bin]+t.imp[bin]*ions[ix*nz+iz];
+     const flight=rate===0?Infinity:tau[i]/rate;
+     const scale=1/(1+2*alpha*e);
+     const vx=xvel[b]*px*scale,vz=zvel[b]*pz*scale;
+     const sideX=vx<0?-1:1,sideZ=vz<0?-1:1;
+     const bx=g.X[ix+(vx>0?1:0)],bz=g.Z[iz+(vz>0?1:0)];
+     const sx=vx===0?Infinity:Math.max(0,(bx-X[i])/vx);
+     const sz=vz===0?Infinity:Math.max(0,(bz-Z[i])/vz);
+     const duration=Math.min(left,flight,sx,sz);
+     X[i]=sx===duration?bx:X[i]+vx*duration;
+     Z[i]=sz===duration?bz:Z[i]+vz*duration;
+     log.flights++;
+     log.maxFlight_nm=Math.max(log.maxFlight_nm,Math.max(Math.abs(vx),Math.abs(vz))*duration);
+     tau[i]=Math.max(0,tau[i]-rate*duration);
+     left-=duration;
+     if(duration===sx){
+       const next=ix+sideX;
+       if(next>=0&&next<nx)ix=next;
+       else if(Z[i]<depth){
+         const terminal=sideX<0?0:1;
+         into[terminal]+=(b<6?1:-1)*W[i];log.removed_eV+=W[i]*e;
+         if(terminal===0)sourceExit[b<6?0:1]+=W[i];
+         if(b<6)log.outN+=W[i];else log.outH+=W[i];
+         return false;
+       }else wall(i,false,-sideX);
+     }
+     if(duration===sz){
+       const next=iz+sideZ;
+       if(next>=0&&next<nz)iz=next;
+       else wall(i,true,-sideZ);
+     }
+     if(duration===flight){
+       scatter(i,e,p2,t,bin,rate);
+       tau[i]=-Math.log(rand());
+     }
+   }while(left>1e-15);
+   state[i]=rng;
+   locate(i);
+   return true;
+ }
+ function finishStep(dt,vector=field){
+   if(split)for(let i=0;i<count;i++){
+     impulse(i,start[i]>0?start[i]:dt,vector);
+     start[i]=0;
+   }
+   if(binary)binary(count,dt);
+ }
  function move(i,dt,into){
    const id=band[i],sgn=id<6?-1:1,alpha=id<6?.5:0;
    const a=A[i],u=tx[i],v=tz[i];
@@ -7165,7 +7404,7 @@ function particles(device,cfg,tables){
  function advance(dt,into){
    sourceExit.fill(0);
    for(let i=0;i<count;){
-     if(move(i,dt,into))i++;else remove(i);
+     if(split?traverse(i,dt,into):move(i,dt,into))i++;else remove(i);
    }
    return deposit();
  }
@@ -7191,7 +7430,29 @@ function particles(device,cfg,tables){
      residualN:log.inN-log.outN-electrons,residualH:log.inH-log.outH-holes,
      residual_eV:log.added_eV+log.work_eV-log.removed_eV-log.phonon_eV-kinetic_eV};
  }
- return {add,deposit,advance,summary,moments,sourceExit,log,n,h,charge,size:()=>count};
+ // Deposit kinetic moments with exactly the same shape function as the
+ // mobile charge. Never draw random numbers while observing the bank.
+ function kineticMap(){
+   const kineticN=vec(k),kineticH=vec(k),flowN=vec(k),flowH=vec(k);
+   const width=.05,nBins=81;
+   const spectrum=Array.from({length:nBins},(_,j)=>({from_eV:j*width,
+     to_eV:j+1===nBins?null:(j+1)*width,N:0,H:0,energyN_eV:0,energyH_eV:0}));
+   for(let i=0;i<count;i++){
+     const b=band[i],neg=b<6,alpha=neg?.5:0,w=W[i];
+     const energy=V.energy(PX[i]**2+PY[i]**2+PZ[i]**2,alpha);
+     const vx=xvel[b]*PX[i]/(1+2*alpha*energy);
+     const bin=spectrum[Math.min(nBins-1,Math.floor(energy/width))];
+     if(neg){bin.N+=w;bin.energyN_eV+=w*energy}
+     else{bin.H+=w;bin.energyH_eV+=w*energy}
+     const heat=neg?kineticN:kineticH,flow=neg?flowN:flowH;
+     for(let u=0;u<2;u++)for(let v=0;v<2;v++){
+       const a=A[i]+u*nz+v,part=w*(u?tx[i]:1-tx[i])*(v?tz[i]:1-tz[i]);
+       heat[a]+=part*energy;flow[a]+=part*vx;
+     }
+   }
+   return {kineticN,kineticH,flowN,flowH,spectrum};
+ }
+ return {add,deposit,advance,finishStep,summary,moments,kineticMap,sourceExit,log,n,h,charge,size:()=>count};
 }
 module.exports={particles};
 
@@ -7208,18 +7469,24 @@ const {Q}=PIC;
 const controls={
  seed:2027,dt_fs:2,weight:6,minPhoto:64,capacity:60000,relax_ps:4,end_ps:15,bin_fs:100,
  bin_meV:1,acoustic:1,phonons:1,impurities:1,screen_cm3:1e18,diffuse:.12,holeRate:1,
- resistance_ohm:0,capacitance_fF:0,bandwidth_GHz:20,detail:"trace",fieldMode:"coupled"
+ resistance_ohm:0,capacitance_fF:0,bandwidth_GHz:20,detail:"trace",fieldMode:"coupled",integrator:"explicit",
+ pairs:"none",snapshot_ps:-1
 };
 const bounds={seed:[1,4294967295],dt_fs:[.1,5],weight:[.01,100],minPhoto:[1,50000],
  capacity:[128,500000],relax_ps:[0,200],end_ps:[.1,2000],bin_fs:[.1,10000],
  bin_meV:[.1,5],acoustic:[0,10],phonons:[0,10],impurities:[0,10],screen_cm3:[1e16,1e20],
- diffuse:[0,1],holeRate:[.25,12],resistance_ohm:[0,5000],capacitance_fF:[0,1e5],bandwidth_GHz:[0,10000]};
+ diffuse:[0,1],holeRate:[.25,12],resistance_ohm:[0,5000],capacitance_fF:[0,1e5],bandwidth_GHz:[0,10000],
+ snapshot_ps:[-1,2000]};
 function settings(raw={}){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid EMC experiment");
  const {device,light,emc,fingers=1,pitch_um,groups,reverse=false,...rest}=raw;
  if(Object.keys(rest).length)throw Error("Unknown EMC option "+Object.keys(rest)[0]);
  const p=J.settings(device),l=I.settings(light),c=J.checked(emc??{},controls,bounds,
-    {detail:["trace","summary","full","mechanisms"],fieldMode:["coupled","dark"]},"emc");
+    {detail:["trace","summary","full","mechanisms"],fieldMode:["coupled","dark"],integrator:["explicit","split"],
+     pairs:["none","packets","electrons","mobile"]},"emc");
+ if(c.pairs!=="none"&&c.minPhoto!==1)throw Error("Equal-weight packets require emc.minPhoto=1");
+ if(c.snapshot_ps!==-1&&(c.snapshot_ps<0||c.snapshot_ps>c.end_ps||c.detail!=="full"))
+   throw Error("Set detail=full and choose snapshot_ps between zero and end_ps");
  if(c.fieldMode==="dark"&&c.resistance_ohm)throw Error("Prescribed dark field requires a fixed source voltage");
  if(p.stack!=="soi"||p.body!=="floating")throw Error("EMC requires a floating SOI nMOS");
  if(![c.seed,c.minPhoto,c.capacity].every(Number.isInteger)||c.bin_fs<c.dt_fs||
@@ -7286,17 +7553,29 @@ function loadStep(instant,old,dt,g,c,internal){
  const voltage=old+delta;
  return {voltage,delta,read:g*voltage,residual:instant+g*voltage+(c+internal)*delta/dt};
 }
-function measureFields(worlds,dark,g){
- const out=[];
+function snapshot({worlds,dark,device,time}){
+ const {g,p}=device,fields=[],spectrum=[];
+ const bg=dark.bank.kineticMap();
+ for(const r of bg.spectrum)spectrum.push({time_ps:time,group:-1,...r});
  for(const w of worlds){
+   const m=w.bank.kineticMap();
+   for(const r of m.spectrum)spectrum.push({time_ps:time,group:w.index,...r});
    for(let a=0;a<g.k;a++){
      const i=(a/g.nz)|0,j=a%g.nz;
-     out.push({group:w.index,x_nm:g.x[i],z_nm:g.z[j],potential_V:w.field.potential[a],
+     const density=1e18/(g.area[a]*p.width_um);
+     const factor=Q*1e-15*density;
+     fields.push({time_ps:time,group:w.index,x_nm:g.x[i],z_nm:g.z[j],dx_nm:g.dx[i],dz_nm:g.dz[j],
+       potential_V:w.field.potential[a],
        delta_V:w.field.potential[a]-dark.field.potential[a],Ex_V_nm:w.field.ex[a],Ez_V_nm:w.field.ez[a],
-       electrons:w.bank.n[a],holes:w.bank.h[a],darkElectrons:dark.bank.n[a],darkHoles:dark.bank.h[a]});
+       electrons:w.bank.n[a],holes:w.bank.h[a],darkElectrons:dark.bank.n[a],darkHoles:dark.bank.h[a],
+       n_cm3:w.bank.n[a]*density,p_cm3:w.bank.h[a]*density,
+       energyN_eV:m.kineticN[a],energyH_eV:m.kineticH[a],
+       excess_J_cm3:factor*(m.kineticN[a]+m.kineticH[a]-bg.kineticN[a]-bg.kineticH[a]),
+       jx_A_cm2:1e5*factor*(m.flowH[a]-m.flowN[a]),
+       deltaJx_A_cm2:1e5*factor*(m.flowH[a]-m.flowN[a]-bg.flowH[a]+bg.flowN[a])});
    }
  }
- return out;
+ return {fields,spectrum};
 }
 function simulate(raw,progress=()=>{},finish=null,probe=null){
  const cfg=settings(raw),{device:p,light:l,emc:c,fingers}=cfg;
@@ -7315,6 +7594,8 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
  const caps=device.field.capacitance.map(row=>fingers*row[0]);
  const filter=c.bandwidth_GHz?-Math.expm1(-dt*2*Math.PI*c.bandwidth_GHz*.001):1;
  const diagnostic=c.detail==="mechanisms";
+ const capture=c.snapshot_ps<0?end:Math.round(c.snapshot_ps/dt);
+ let maps={fields:[],spectrum:[]};
  let fluxN=0,fluxH=0,combinedN=0,combinedH=0,returned=0,binReturn=0,metal=0;
  const trace=[],currents=vec(4),sum=vec(4);
  let node=0,read=0,integral=0,measured=0,darkSum=0,dcBefore=0,noiseBefore=0,numBefore=0;
@@ -7330,6 +7611,7 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
      w.field.ex.set(dark.field.ex);w.field.ez.set(dark.field.ez);
    }
    const baseline=dark.step(left,dt,0);
+   dark.bank.finishStep(dt);
    if(step<first){
      if(step>=first-Math.floor(pre/2)){
        dcBefore+=baseline[1];noiseBefore+=baseline[1]**2;numBefore++;
@@ -7352,13 +7634,17 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
    }
    if((step-first+pre)%fraction===0)progress((step-first+pre)/(end-first+pre));
    if(diagnostic)binReturn+=filter*(returned-binReturn);
-   if(step<first)continue;
+   if(step<first){
+     for(const w of worlds)w.bank.finishStep(dt);
+     continue;
+   }
    const load=loadStep(currents[0],node,dt,conductance,c.capacitance_fF,caps[0]);
    node=load.voltage;
    if(conductance){
      for(const w of worlds)w.field.shiftSource(load.delta,node);
      for(let j=0;j<4;j++)currents[j]+=caps[j]*load.delta/dt;
    }
+   for(const w of worlds)w.bank.finishStep(dt,c.fieldMode==="dark"?dark.field:w.field);
    read+=filter*(load.read-read);
    if(diagnostic){
      combinedN+=filter*(fluxN-combinedN);
@@ -7374,6 +7660,7 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
    for(let j=0;j<4;j++)sum[j]+=currents[j];
    binD+=worlds[0].field.potential[center]-dark.field.potential[center];
    if(probe&&probe.steps.has(step+1))probe.capture({device,dark,worlds,read,integral,measured,cfg,time:t});
+   if(c.detail==="full"&&step+1===capture)maps=snapshot({worlds,dark,device,time:t});
    if(nbin===stride||step===end-1){
      let born=0;ev=0;hh=0;
      for(const w of worlds){
@@ -7409,6 +7696,8 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
  const dcD=darkSum*fingers/(end-first);
  const flags=["CLASSICAL_MB","FIXED_TRAP_CHARGE","FAST_WINDOW","MODEL_GEOMETRY"];
  if(c.fieldMode==="dark")flags.push("PRESCRIBED_DARK_FIELD");
+ if(c.pairs==="electrons"||c.pairs==="mobile")flags.push("BINARY_SCATTERING");
+ if(ledgers.some(v=>v.pairError_eV>1e-9||v.omittedWeight>.01*v.mobileWeight))flags.push("CHECK_BINARY");
  if(cfg.groups<layout(l,fingers,cfg.pitch_um,cfg.reverse).length)flags.push("GROUPED_FINGERS");
  if(ledgers.some(v=>v.upperTable))flags.push("ENERGY_TABLE_EXCEEDED");
  if(maxKCL>1e-6||maxLoad>1e-8)flags.push("CHECK_KCL");
@@ -7422,11 +7711,11 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
    errorParticles:Math.max(...ledgers.flatMap(v=>[Math.abs(v.residualN),Math.abs(v.residualH)])),
    errorKinetic_eV:Math.max(...ledgers.map(v=>Math.abs(v.residual_eV))),
    maxFlight_nm:Math.max(...ledgers.map(v=>v.maxFlight_nm)),flags};
- const result={config:cfg,summary,trace,blocks,background,fields:c.detail==="full"?measureFields(worlds,dark,g):[]};
+ const result={config:cfg,summary,trace,blocks,background,...maps};
  if(finish)result.continuation=finish({device,dark,worlds,read,integral,measured,cfg,time:end*dt});
  return result;
 }
-module.exports={controls,settings,groupSources,loadStep,world,simulate};
+module.exports={controls,settings,groupSources,loadStep,world,snapshot,simulate};
 
 },
 "src/relax.js":function(module,require){
@@ -7636,6 +7925,149 @@ function observation(rows,options={}){
    fast_ps:profile.fall_ps??null,plateau_mA:profile.slow_mA??null,rms_mA:profile.rms_mA??null,status:profile.status};
 }
 module.exports={sample,acquisition,basis,project,fit,observation};
+
+},
+"src/replicas.js":function(module,require){
+"use strict";
+// Repeated kinetic experiments use independent deterministic streams.
+// Results are folded in seed order, independently of worker scheduling.
+const E=require("./emc.js"),R=require("./relax.js");
+const {Worker}=require("node:worker_threads");
+const seeds=[2027,33811,87383,102251,153601,240007,323131,468859,632513,711749,857629,935507];
+const critical=[0,0,12.7062047,4.3026527,3.1824463,2.7764451,2.5705818,2.4469119,
+ 2.3646243,2.3060041,2.2621572,2.2281389,2.2009852];
+const mean=arr=>arr.reduce((s,v)=>s+v,0)/arr.length;
+const sd=arr=>{
+ const m=mean(arr);
+ return Math.sqrt(arr.reduce((s,v)=>s+(v-m)*(v-m),0)/(arr.length-1));
+};
+function plan(input){
+ const {replicas,continuation,...raw}=input;
+ if(!replicas||Array.isArray(replicas)||typeof replicas!=="object"||
+    Object.keys(replicas).some(k=>!["count","workers"].includes(k)))throw Error("Invalid replica settings");
+ const {count,workers=1}=replicas;
+ if(!Number.isInteger(count)||count<2||count>12||!Number.isInteger(workers)||workers<1||
+    workers>count||workers>8)throw Error("Use 2 to 12 replicas and 1 to 8 workers, at most one worker per replica");
+ const cfg=E.settings(raw),{emc:c,light:l,device:p}=cfg;
+ if(continuation!==undefined)R.settings(continuation,cfg);
+ const first=Math.min(-3*l.fwhm_ps,l.second?l.delay_ps-3*l.second.fwhm_ps:0);
+ const points=Math.ceil((c.end_ps-first)*1000/(c.dt_fs*Math.round(c.bin_fs/c.dt_fs)))+2;
+ const space=c.detail==="full"?cfg.groups*p.nz*(p.nx+2*p.access):0;
+ if(c.detail==="summary"||points*count>350000||space*count>300000||
+    c.capacity*(cfg.groups+1)*workers>5e6)
+   throw Error("Replica memory budget exceeded or no trace. Reduce the workload and enable traces");
+ const random=seeds.slice(0,count).map(n=>(c.seed-1+n-seeds[0])%4294967295+1);
+ return {count,workers,seeds:random};
+}
+function worker(raw,port){
+ try{
+   const run=Object.hasOwn(raw,"continuation")?R.run:E.simulate;
+   const value=run(raw,progress=>port.postMessage({progress}));
+   port.postMessage({value});
+ }catch(error){port.postMessage({error:error.message})}
+}
+function execute(file,raw,onProgress){
+ const task=new Worker(file,{workerData:{operation:"mos-emc-replica",raw}});
+ const done=new Promise((resolve,reject)=>{
+   let complete=false;
+   task.on("message",m=>{
+     if(m.error){complete=true;reject(Error("Seed "+raw.emc.seed+": "+m.error))}
+     else if(m.value){complete=true;resolve(m.value)}
+     else onProgress(m.progress);
+   });
+   task.once("error",reject);
+   task.once("exit",code=>{
+     if(!complete)reject(Error("EMC worker stopped before publishing a result, exit "+code));
+   });
+ });
+ return {task,done};
+}
+function numeric(rows,worst=[]){
+ const out={};
+ for(const [key,value] of Object.entries(rows[0])){
+   if(value===null){out[key]=null;continue}
+   if(typeof value!=="number")continue;
+   const data=rows.map(r=>r[key]);
+   if(!data.every(Number.isFinite))throw Error("Non-numeric replica field "+key);
+   out[key]=worst.includes(key)?Math.max(...data):data.every(v=>v===value)?value:mean(data);
+ }
+ return out;
+}
+function combine(tables){
+ if(tables.some(t=>t.length!==tables[0].length))throw Error("Replica tables differ in length");
+ return tables[0].map((r,i)=>{
+   const list=tables.map(t=>t[i]);
+   for(const key of ["time_ps","end_ps","x_nm","z_nm","group"]){
+     if(list.some(x=>x[key]!==r[key]))throw Error("Replica coordinates differ");
+   }
+   const out=numeric(list);
+   if(Number.isFinite(r.read_mA))out.std_mA=sd(list.map(x=>x.read_mA));
+   return out;
+ });
+}
+function ledger(items){
+ const average=field=>items[0][field].map((_,i)=>mean(items.map(b=>b[field][i])));
+ const result={populations:average("populations"),kinetic:average("kinetic")};
+ for(const key of ["group","fingers","expected","generated","components"]){
+   if(Object.hasOwn(items[0],key))result[key]=items[0][key];
+ }
+ // Event counters are totals, not rounded averages.
+ for(const k of ["acoustic","f","g","optical","impurity","ee","eh","hh","pairTrials","upperTable"]){
+   if(Object.hasOwn(items[0],k))result[k]=items.reduce((s,b)=>s+b[k],0);
+ }
+ result.max_eV=Math.max(...items.map(b=>b.max_eV));
+ return result;
+}
+const flags=items=>[...new Set(items.flatMap(b=>b.flags))];
+function merge(runs,parameters){
+ const trace=combine(runs.map(r=>r.trace)),fields=combine(runs.map(r=>r.fields));
+ const list=runs.map(r=>r.summary);
+ const peak=trace.reduce((p,r)=>p.read_mA>=r.read_mA?p:r);
+ const peaks=list.map(s=>s.peak_mA),charge=list.map(s=>s.read_fC);
+ const t=critical[runs.length]/Math.sqrt(runs.length);
+ const summary=numeric(list,["kcl_mA","load_mA","node_mV","errorParticles","errorKinetic_eV","maxFlight_nm","maxParticles"]);
+ Object.assign(summary,{seed:list[0].seed,replicas:runs.length,
+   peak_mA:peak.read_mA,peak_ps:peak.time_ps,min_mA:trace.reduce((p,r)=>Math.min(p,r.read_mA),Infinity),
+   drainPeak_mA:trace.reduce((p,r)=>Math.max(p,r.deltaD_mA),-Infinity),
+   peakMean_mA:mean(peaks),peakSD_mA:sd(peaks),peakHalf_mA:sd(peaks)*t,
+   readHalf_fC:sd(charge)*t,flags:flags(list)});
+ const result={summary,trace,fields,spectrum:combine(runs.map(r=>r.spectrum)),config:runs[0].config,parameters,
+   background:ledger(runs.map(r=>r.background)),
+   blocks:runs[0].blocks.map((_,i)=>ledger(runs.map(r=>r.blocks[i]))),
+   members:runs.map(r=>({...r.summary,flags:r.summary.flags.join("|"),
+     finalRead_fC:r.continuation?.summary.finalRead_fC??null}))};
+ if(runs[0].continuation){
+   const parts=runs.map(r=>r.continuation.summary);
+   const compact=numeric(parts,["errorParticles","kcl_mA","gauss_fC"]);
+   compact.finalHalf_fC=t*sd(parts.map(r=>r.finalRead_fC));compact.flags=flags(parts);
+   result.continuation={summary:compact,rows:combine(runs.map(r=>r.continuation.rows)),
+     parameters:runs[0].continuation.parameters};
+ }
+ return result;
+}
+async function repeat(input,progress=()=>{},file=process.argv[1]){
+ const params=plan(input),{workers,seeds}=params;
+ const {replicas,...raw}=input;
+ const jobs=new Set(),results=[],fractions=seeds.map(()=>0);
+ let next=0,stopped=false;
+ async function consume(){
+   while(!stopped&&next<seeds.length){
+     const n=next++;
+     const settings={...raw,emc:{...raw.emc,seed:seeds[n]}};
+     const {task,done}=execute(file,settings,value=>{fractions[n]=value;progress(mean(fractions))});
+     jobs.add(task);
+     try{results[n]=await done}finally{jobs.delete(task)}
+   }
+ }
+ try{await Promise.all(Array.from({length:workers},consume))}
+ catch(err){
+   stopped=true;
+   await Promise.all([...jobs].map(t=>t.terminate()));
+   throw err;
+ }
+ return merge(results,params);
+}
+module.exports={plan,repeat,worker,merge,seeds,critical};
 
 },
 "tools/wang-analysis.cjs":function(module,require){
@@ -7868,11 +8300,14 @@ function input(file){
  if(!v||typeof v!=="object"||Array.isArray(v))throw Error("Ожидается объект JSON");
  return v;
 }
-function main(args){
+async function main(args){
+ const {workerData,parentPort}=require("node:worker_threads");
+ if(workerData?.operation==="mos-emc-replica")return require("../src/replicas.js").worker(workerData.raw,parentPort);
  if(!args.length||args[0]==="--help"){
    console.log([
      "MOS Studio 2.18 · автономные расчёты · Node.js 22+",
      "node MOS-Solve.cjs emc examples/teng38.json output/emc",
+     "node MOS-Solve.cjs emc examples/repeat38.json output/repeated",
      "node MOS-Solve.cjs emc examples/relax38.json output/hybrid",
      "node MOS-Solve.cjs emc examples/borzdov38.json output/borzdov",
      "node MOS-Solve.cjs mos2d examples/soi37.json output/soi",
@@ -7922,11 +8357,20 @@ function main(args){
      tables.currents=parts.currents;
    }
  }else if(mode==="emc"){
-   const calculate=Object.hasOwn(settings,"continuation")?require("../src/relax.js").run:require("../src/emc.js").simulate;
-   const run=calculate(settings,f=>console.error("EMC",Math.round(100*f),"%"));
+   const calculate=Object.hasOwn(settings,"replicas")?require("../src/replicas.js").repeat:
+      Object.hasOwn(settings,"continuation")?require("../src/relax.js").run:require("../src/emc.js").simulate;
+   let last=-1;
+   const run=await calculate(settings,f=>{
+     const value=Math.round(100*f);
+     if(value>last){console.error("EMC",value,"%");last=value}
+   });
    const {flags,...scalars}=run.summary;
    summary={...run.summary,parameters:run.config,background:run.background,blocks:run.blocks};
    tables={metrics:[scalars]};
+   if(run.members){
+     tables.replicas=run.members;
+     summary.replicaPlan=run.parameters;
+   }
    if(run.continuation){
      summary.continuation={...run.continuation.summary,parameters:run.continuation.parameters};
      tables.relaxation=run.continuation.rows;
@@ -7938,6 +8382,7 @@ function main(args){
    }
    if(run.trace.length)tables.trace=run.trace;
    if(run.fields.length)tables.fields=run.fields;
+   if(run.spectrum?.length)tables.spectrum=run.spectrum;
    tables.valleys=[run.background,...run.blocks].flatMap((b,i)=>b.populations.map((number,band)=>
      ({group:i-1,band,carriers:number,kinetic_eV:b.kinetic[band],mean_eV:number?b.kinetic[band]/number:null})));
  }else if(mode==="array"){
@@ -8027,7 +8472,7 @@ function main(args){
  for(const [name,v] of Object.entries(tables))fs.writeFileSync(path.join(out,name+".csv"),X.csv(v)+"\r\n");
  console.log(JSON.stringify(summary,null,2));
 }
-if(require.main===module)try{main(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}
+if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1});
 module.exports={main};
 
 },
@@ -8045,5 +8490,4 @@ function load(id){
  modules[id](obj,local);
  return obj.exports;
 }
-try{load("tools/console.cjs").main(process.argv.slice(2))}
-catch(e){console.error(e.message);process.exitCode=1}
+load("tools/console.cjs").main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1});

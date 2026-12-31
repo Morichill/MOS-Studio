@@ -10,7 +10,7 @@ const bands=Array.from({length:8},(_,id)=>{
  const mass=i=>hole?(id===6?.49:.16):(i===axis?.916:.19);
  const speed=i=>C/Math.sqrt(mass(i));
  return {id,hole,alpha:hole?0:.5,md:Math.cbrt(mass(0)*mass(1)*mass(2)),
-         vx:speed(0),vy:speed(1),vz:speed(2)};
+         vx:speed(0),vy:speed(1),vz:speed(2),mx:mass(0),my:mass(1),mz:mass(2)};
 });
 const gamma=(e,a)=>e*(1+a*e);
 const energy=(p2,a)=>2*p2/(1+Math.sqrt(1+4*a*p2));

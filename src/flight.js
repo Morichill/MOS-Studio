@@ -118,6 +118,84 @@ function particles(device,cfg,tables){
    }
  }
  const invStep=1/tables[0].step;
+ // Symmetric field impulsions around a force-free Boltzmann step.
+ // This second integrator is kept separate from move() to provide a
+ // controlled comparison with the frozen-force discretisation.
+ const split=cfg.integrator==="split";
+ const binary=cfg.pairs==="mobile"||cfg.pairs==="electrons"?
+   require("./coulomb.js").gas({PX,PY,PZ,cell,band,W},device,cfg,log):null;
+ function impulse(i,interval,vector){
+   const b=band[i],a=A[i],u=tx[i],v=tz[i],alpha=b<6?.5:0;
+   const scale=(b<6?-.25:.25)*interval;
+   const e0=V.energy(PX[i]*PX[i]+PY[i]*PY[i]+PZ[i]*PZ[i],alpha);
+   PX[i]+=xvel[b]*scale*interpolate(vector.ex,a,u,v);
+   PZ[i]+=zvel[b]*scale*interpolate(vector.ez,a,u,v);
+   const e1=V.energy(PX[i]*PX[i]+PY[i]*PY[i]+PZ[i]*PZ[i],alpha);
+   log.work_eV+=W[i]*(e1-e0);log.max_eV=Math.max(log.max_eV,e1);
+ }
+ // Within the transport operator velocity and hazard are constant
+ // until an event. Traverse voxel faces as well as electrode and oxide
+ // interfaces. The optical depth survives a face crossing unchanged
+ // apart from the hazard accumulated on the travelled segment.
+ function traverse(i,dt,into){
+   let left=start[i]>0?start[i]:dt;
+   impulse(i,left,field);
+   let ix=(cell[i]/nz)|0,iz=cell[i]%nz;
+   rng=state[i];
+   let trials=0;
+   do{
+     if(++trials>256)throw Error("Too many interface events. Decrease dt_fs");
+     const b=band[i],t=tables[b],alpha=b<6?.5:0;
+     const px=PX[i],py=PY[i],pz=PZ[i],p2=px*px+py*py+pz*pz;
+     const e=V.energy(p2,alpha),bin=Math.min(t.last,Math.round(e*invStep));
+     if(e>4)log.upperTable++;
+     const rate=t.rates[bin]+t.imp[bin]*ions[ix*nz+iz];
+     const flight=rate===0?Infinity:tau[i]/rate;
+     const scale=1/(1+2*alpha*e);
+     const vx=xvel[b]*px*scale,vz=zvel[b]*pz*scale;
+     const sideX=vx<0?-1:1,sideZ=vz<0?-1:1;
+     const bx=g.X[ix+(vx>0?1:0)],bz=g.Z[iz+(vz>0?1:0)];
+     const sx=vx===0?Infinity:Math.max(0,(bx-X[i])/vx);
+     const sz=vz===0?Infinity:Math.max(0,(bz-Z[i])/vz);
+     const duration=Math.min(left,flight,sx,sz);
+     X[i]=sx===duration?bx:X[i]+vx*duration;
+     Z[i]=sz===duration?bz:Z[i]+vz*duration;
+     log.flights++;
+     log.maxFlight_nm=Math.max(log.maxFlight_nm,Math.max(Math.abs(vx),Math.abs(vz))*duration);
+     tau[i]=Math.max(0,tau[i]-rate*duration);
+     left-=duration;
+     if(duration===sx){
+       const next=ix+sideX;
+       if(next>=0&&next<nx)ix=next;
+       else if(Z[i]<depth){
+         const terminal=sideX<0?0:1;
+         into[terminal]+=(b<6?1:-1)*W[i];log.removed_eV+=W[i]*e;
+         if(terminal===0)sourceExit[b<6?0:1]+=W[i];
+         if(b<6)log.outN+=W[i];else log.outH+=W[i];
+         return false;
+       }else wall(i,false,-sideX);
+     }
+     if(duration===sz){
+       const next=iz+sideZ;
+       if(next>=0&&next<nz)iz=next;
+       else wall(i,true,-sideZ);
+     }
+     if(duration===flight){
+       scatter(i,e,p2,t,bin,rate);
+       tau[i]=-Math.log(rand());
+     }
+   }while(left>1e-15);
+   state[i]=rng;
+   locate(i);
+   return true;
+ }
+ function finishStep(dt,vector=field){
+   if(split)for(let i=0;i<count;i++){
+     impulse(i,start[i]>0?start[i]:dt,vector);
+     start[i]=0;
+   }
+   if(binary)binary(count,dt);
+ }
  function move(i,dt,into){
    const id=band[i],sgn=id<6?-1:1,alpha=id<6?.5:0;
    const a=A[i],u=tx[i],v=tz[i];
@@ -178,7 +256,7 @@ function particles(device,cfg,tables){
  function advance(dt,into){
    sourceExit.fill(0);
    for(let i=0;i<count;){
-     if(move(i,dt,into))i++;else remove(i);
+     if(split?traverse(i,dt,into):move(i,dt,into))i++;else remove(i);
    }
    return deposit();
  }
@@ -204,6 +282,28 @@ function particles(device,cfg,tables){
      residualN:log.inN-log.outN-electrons,residualH:log.inH-log.outH-holes,
      residual_eV:log.added_eV+log.work_eV-log.removed_eV-log.phonon_eV-kinetic_eV};
  }
- return {add,deposit,advance,summary,moments,sourceExit,log,n,h,charge,size:()=>count};
+ // Deposit kinetic moments with exactly the same shape function as the
+ // mobile charge. Never draw random numbers while observing the bank.
+ function kineticMap(){
+   const kineticN=vec(k),kineticH=vec(k),flowN=vec(k),flowH=vec(k);
+   const width=.05,nBins=81;
+   const spectrum=Array.from({length:nBins},(_,j)=>({from_eV:j*width,
+     to_eV:j+1===nBins?null:(j+1)*width,N:0,H:0,energyN_eV:0,energyH_eV:0}));
+   for(let i=0;i<count;i++){
+     const b=band[i],neg=b<6,alpha=neg?.5:0,w=W[i];
+     const energy=V.energy(PX[i]**2+PY[i]**2+PZ[i]**2,alpha);
+     const vx=xvel[b]*PX[i]/(1+2*alpha*energy);
+     const bin=spectrum[Math.min(nBins-1,Math.floor(energy/width))];
+     if(neg){bin.N+=w;bin.energyN_eV+=w*energy}
+     else{bin.H+=w;bin.energyH_eV+=w*energy}
+     const heat=neg?kineticN:kineticH,flow=neg?flowN:flowH;
+     for(let u=0;u<2;u++)for(let v=0;v<2;v++){
+       const a=A[i]+u*nz+v,part=w*(u?tx[i]:1-tx[i])*(v?tz[i]:1-tz[i]);
+       heat[a]+=part*energy;flow[a]+=part*vx;
+     }
+   }
+   return {kineticN,kineticH,flowN,flowH,spectrum};
+ }
+ return {add,deposit,advance,finishStep,summary,moments,kineticMap,sourceExit,log,n,h,charge,size:()=>count};
 }
 module.exports={particles};

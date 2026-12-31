@@ -121,6 +121,25 @@ test("Common-random dark run has identically zero light response",()=>{
  for(const row of r.trace)for(const key of ["deltaD_mA","deltaS_mA","deltaN","deltaH","read_mA"])
    near(row[key],0,1e-13);
 });
+test("A snapshot deposits the same particle numbers and kinetic energies without perturbing currents",()=>{
+ const chosen=klein(6);
+ const a=E.simulate(chosen),b=E.simulate({...chosen,emc:{...chosen.emc,snapshot_ps:.12}});
+ A.deepEqual(a.trace,b.trace);A.deepEqual(a.summary,b.summary);A.deepEqual(a.blocks,b.blocks);
+ near(b.fields[0].time_ps,.12);
+ A.throws(()=>E.settings({...chosen,emc:{...chosen.emc,snapshot_ps:1}}));
+ for(const run of [a,b]){
+   for(const group of run.blocks){
+     const map=run.fields.filter(r=>r.group===group.group),bins=run.spectrum.filter(r=>r.group===group.group);
+     const sum=(rows,k)=>rows.reduce((s,v)=>s+v[k],0);
+     A.equal(bins.length,81);
+     near(sum(map,"electrons"),sum(bins,"N"),1e-8);
+     near(sum(map,"holes"),sum(bins,"H"),1e-8);
+     near(sum(map,"energyN_eV"),sum(bins,"energyN_eV"),1e-8);
+     near(sum(map,"energyH_eV"),sum(bins,"energyH_eV"),1e-8);
+     if(run===a)near(sum(bins,"energyN_eV")+sum(bins,"energyH_eV"),group.kinetic_eV,1e-8);
+   }
+ }
+});
 test("A paired EMC run is repeatable and conserves species, electrode current and kinetic energy",()=>{
  const input=klein(6);
  const a=E.simulate(input),b=E.simulate(input);

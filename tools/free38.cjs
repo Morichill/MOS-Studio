@@ -17,7 +17,7 @@ function uniform({hole=false,field_kV_cm=0,ion_cm3=3e17,temperature=300,
  const dt=dt_fs/1000,nstep=Math.round(window_ps/dt);
  let x=0,z=0,e=0,samples=0;
  for(let j=-Math.round(pre_ps/dt);j<nstep;j++){
-   bank.advance(dt,ports);
+   bank.advance(dt,ports);bank.finishStep(dt);
    if(j>=0&&j%10===0){
      const m=bank.moments();
      x+=m.vx;z+=m.vz;e+=m.energy;samples++;

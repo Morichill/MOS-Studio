@@ -14,11 +14,14 @@ function input(file){
  if(!v||typeof v!=="object"||Array.isArray(v))throw Error("Ожидается объект JSON");
  return v;
 }
-function main(args){
+async function main(args){
+ const {workerData,parentPort}=require("node:worker_threads");
+ if(workerData?.operation==="mos-emc-replica")return require("../src/replicas.js").worker(workerData.raw,parentPort);
  if(!args.length||args[0]==="--help"){
    console.log([
      "MOS Studio 2.18 · автономные расчёты · Node.js 22+",
      "node MOS-Solve.cjs emc examples/teng38.json output/emc",
+     "node MOS-Solve.cjs emc examples/repeat38.json output/repeated",
      "node MOS-Solve.cjs emc examples/relax38.json output/hybrid",
      "node MOS-Solve.cjs emc examples/borzdov38.json output/borzdov",
      "node MOS-Solve.cjs mos2d examples/soi37.json output/soi",
@@ -68,11 +71,20 @@ function main(args){
      tables.currents=parts.currents;
    }
  }else if(mode==="emc"){
-   const calculate=Object.hasOwn(settings,"continuation")?require("../src/relax.js").run:require("../src/emc.js").simulate;
-   const run=calculate(settings,f=>console.error("EMC",Math.round(100*f),"%"));
+   const calculate=Object.hasOwn(settings,"replicas")?require("../src/replicas.js").repeat:
+      Object.hasOwn(settings,"continuation")?require("../src/relax.js").run:require("../src/emc.js").simulate;
+   let last=-1;
+   const run=await calculate(settings,f=>{
+     const value=Math.round(100*f);
+     if(value>last){console.error("EMC",value,"%");last=value}
+   });
    const {flags,...scalars}=run.summary;
    summary={...run.summary,parameters:run.config,background:run.background,blocks:run.blocks};
    tables={metrics:[scalars]};
+   if(run.members){
+     tables.replicas=run.members;
+     summary.replicaPlan=run.parameters;
+   }
    if(run.continuation){
      summary.continuation={...run.continuation.summary,parameters:run.continuation.parameters};
      tables.relaxation=run.continuation.rows;
@@ -84,6 +96,7 @@ function main(args){
    }
    if(run.trace.length)tables.trace=run.trace;
    if(run.fields.length)tables.fields=run.fields;
+   if(run.spectrum?.length)tables.spectrum=run.spectrum;
    tables.valleys=[run.background,...run.blocks].flatMap((b,i)=>b.populations.map((number,band)=>
      ({group:i-1,band,carriers:number,kinetic_eV:b.kinetic[band],mean_eV:number?b.kinetic[band]/number:null})));
  }else if(mode==="array"){
@@ -173,5 +186,5 @@ function main(args){
  for(const [name,v] of Object.entries(tables))fs.writeFileSync(path.join(out,name+".csv"),X.csv(v)+"\r\n");
  console.log(JSON.stringify(summary,null,2));
 }
-if(require.main===module)try{main(process.argv.slice(2))}catch(e){console.error(e.message);process.exitCode=1}
+if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1});
 module.exports={main};

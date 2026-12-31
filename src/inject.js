@@ -47,17 +47,22 @@ function pulse(p,g,l,cfg,optical=I.illuminate(p,g,l)){
    const energy=Math.max(0,(m<2?1:2)*report.photon/q-Eg);
    const mac=Math.max(cfg.minPhoto,Math.ceil(count/cfg.weight));
    if(!Number.isSafeInteger(mac)||source.length+mac>cfg.capacity/2)throw Error("Optical ensemble exceeds capacity");
-   const weight=count/mac;
-   components.push({slot:m,pairs:count,particles:mac,weight,energy_eV:energy});
+   const equal=cfg.pairs&&cfg.pairs!=="none";
+   const weight=equal?cfg.weight:count/mac;
+   const component={slot:m,pairs:count,particles:mac,weight,energy_eV:energy};
+   if(equal)component.lastWeight=count-(mac-1)*weight;
+   components.push(component);
    for(let i=0;i<mac;i++){
-     const [x,z]=at(g,V.pick(cdf,(i+rand())/mac),rand);
+     const w=equal&&i===mac-1?component.lastWeight:weight;
+     const fraction=equal?(i*weight+rand()*w)/count:(i+rand())/mac;
+     const [x,z]=at(g,V.pick(cdf,fraction),rand);
      let t;
      if(clock.rect)t=rand()-.5;
      else do{
        t=Math.sqrt(-Math.log(rand())/(4*Math.LN2))*Math.cos(2*Math.PI*rand());
      }while(Math.abs(t)>3);
      const [electron,hole]=pair(energy,rand);
-     source.push({x,z,electron,hole,weight,time:clock.t+t*clock.w,
+     source.push({x,z,electron,hole,weight:w,time:clock.t+t*clock.w,
                   tag:hash(source.length^cfg.seed^0xf1ed1e5d)});
    }
  }
@@ -74,14 +79,16 @@ function baths(device,cfg){
    for(let sign=0;sign<2;sign++){
      const values=sign?h:n,expected=values.reduce((sum,z)=>sum+z,0);
      if(!expected)continue;
-     const count=Math.ceil(expected/cfg.weight),weight=expected/count;
+     const equal=cfg.pairs&&cfg.pairs!=="none";
+     const count=Math.ceil(expected/cfg.weight),weight=equal?cfg.weight:expected/count;
      if(count>cfg.capacity)throw Error("Initial ensemble exceeds capacity");
      let a=0,limit=values[0];
      for(let i=0;i<count;i++){
-       const value=(i+rand())*weight;
+       const w=equal&&i===count-1?expected-i*weight:weight;
+       const value=equal?i*weight+rand()*w:(i+rand())*weight;
        while(a<g.k-1&&value>limit)limit+=values[++a];
        const [x,z]=at(g,a,rand);
-       bank.add(x,z,V.thermal(bath[sign],rand),weight,hash(++id^cfg.seed),0);
+       bank.add(x,z,V.thermal(bath[sign],rand),w,hash(++id^cfg.seed),0);
      }
    }
  }
