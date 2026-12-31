@@ -14,7 +14,7 @@ def check(condition, message):
 
 def verify_links():
     count = 0
-    for name in ("README.md", "data/README.md", "CONTRIBUTING.md", "docs/MOS-2.17.md"):
+    for name in ("README.md", "data/README.md", "CONTRIBUTING.md", "docs/MOS-2.17.md", "docs/Release-2.17.md"):
         source = ROOT / name
         for link in re.findall(r"\]\(([^)]+)\)", source.read_text(encoding="utf-8")):
             if ":" in link or link.startswith("#"):
@@ -62,6 +62,20 @@ def verify_pdf():
         book.close()
 
 
+def verify_handout():
+    brief = PdfReader(ROOT / "docs" / "Brief-2.17.pdf")
+    try:
+        check(len(brief.pages) == len(brief.outline) == 3, "Incomplete handout")
+        for i, page in enumerate(brief.pages):
+            check(brief.get_destination_page_number(brief.outline[i]) == i, f"Handout bookmark {i+1}")
+            check(len(page.extract_text()) > 800, f"Handout text {i+1}")
+        check([len(citations(p)) for p in brief.pages] == [1, 0, 2], "Handout references")
+        print("Checked the three-page handout")
+    finally:
+        brief.close()
+
+
 if __name__ == "__main__":
     verify_links()
     verify_pdf()
+    verify_handout()
