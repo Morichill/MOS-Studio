@@ -1,0 +1,14 @@
+{
+  "peak_mA": 2.336,
+  "fast_ps": 126.2179,
+  "slow_ns": 347.4067,
+  "begin_ps": 100,
+  "split_ps": 3000,
+  "end_ps": 10000,
+  "bin_ps": 100,
+  "origin_ps": 0,
+  "baseline_uA": 0,
+  "min_ps": 200,
+  "max_ps": 20000,
+  "grid": 201
+}

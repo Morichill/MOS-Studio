@@ -94,15 +94,17 @@ function baths(device,cfg){
  }
  const ports=[];
  for(let t=0;t<2;t++)for(let sign=0;sign<2;sign++){
-   const cdf=[];
+   const cdf=[],layers=[];
    let flux=0;
    for(let j=0;j<g.j0;j++){
      const d=g.dop[(t?g.nx-1:0)*g.nz+j];
      const density=ni*Math.exp((sign?-1:1)*Math.asinh(d/(2*ni)));
-     flux+=density*g.dz[j]*p.width_um*bath[sign].speed;
+     const incident=cfg.reservoir==="fd"?V.fermiReservoir(p.temperature_K,!!sign,density):bath[sign];
+     layers.push(incident);
+     flux+=density*g.dz[j]*p.width_um*incident.speed;
      cdf.push(flux);
    }
-   ports.push({t,sign,cdf,flux,rate:flux/cfg.weight,phase:contact()});
+   ports.push({t,sign,cdf,layers,flux,rate:flux/cfg.weight,phase:contact()});
  }
  let sequence=0;
  function inject(bank,dt,into){
@@ -113,7 +115,7 @@ function baths(device,cfg){
        port.phase--;
        const j=V.pick(port.cdf,contact()),z=g.Z[j]+contact()*g.dz[j];
        const x=port.t?g.r:-g.r,side=port.t?-1:1;
-       const momentum=V.thermal(bath[port.sign],contact,side);
+       const momentum=V.thermal(port.layers[j],contact,side);
        const key=hash((++sequence)^cfg.seed^0xa923b421);
        bank.add(x,z,momentum,cfg.weight,key,port.phase/port.rate);
        into[port.t]+=port.sign?cfg.weight:-cfg.weight;

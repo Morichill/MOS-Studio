@@ -41,7 +41,7 @@ jobs:
           if ($expected.Count -ne 2) { throw 'Expected MSI and ZIP checksums' }
           foreach ($line in $expected) {
             $digest, $name = $line -split '  '
-            if ($name -notin 'MOS-Studio-2.18.0.msi','MOS-Studio-2.18.0-win.zip' -or (Get-FileHash "downloads/$name").Hash -ne $digest) { throw "Digest mismatch for $name" }
+            if ($name -notin 'MOS-Studio-2.19.0.msi','MOS-Studio-2.19.0-win.zip' -or (Get-FileHash "downloads/$name").Hash -ne $digest) { throw "Digest mismatch for $name" }
           }
       - run: npm run build
       - run: git diff --exit-code -- MOS-Studio-2.html MOS-Solve.cjs src/constants.js

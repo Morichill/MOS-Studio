@@ -3,11 +3,16 @@ const {test}=require("node:test"),A=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),cp=require("node:child_process");
 const input=require("../examples/smoke38.json");
 test("Every distributed EMC input selects a supported device, integration scheme and continuation",()=>{
- const names=Object.keys(require("./examples38.cjs")).sort();
+ const catalog=require("./examples38.cjs"),names=Object.keys(catalog).sort();
  const dir=path.join(__dirname,"../examples");
- A.deepEqual(fs.readdirSync(dir).filter(v=>v.endsWith("38.json")).sort(),names);
+ A.deepEqual(fs.readdirSync(dir).filter(v=>/(38|39)\.json$/.test(v)).sort(),names);
  for(const name of names){
    const cfg=require("../examples/"+name);
+   if(catalog[name]==="decay"){
+     require("../src/decay.js").validate(cfg);
+     continue;
+   }
+   A.equal(catalog[name],"emc");
    const {replicas,continuation,...raw}=cfg;
    const options=require("../src/emc.js").settings(raw);
    A.equal(options.device.stack,"soi");A.equal(options.device.body,"floating");

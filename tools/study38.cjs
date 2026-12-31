@@ -17,7 +17,7 @@ function load(name){
  const data=JSON.parse(fs.readFileSync(file,"utf8"));
  // Prior checkpoints used an unscaled phonon operator for both signs.
  // The legacy operator is explicit, self-consistent and has a unit hole rate.
- if(data.solver==="EMC-38.1"&&!Object.hasOwn(data.config.emc,"snapshot_ps"))data.config=E.settings(data.config);
+ if(data.solver==="EMC-38.1"&&!Object.hasOwn(data.config.emc,"reservoir"))data.config=E.settings(data.config);
  if(data.solver!==solver||JSON.stringify(data.config)!==JSON.stringify(E.settings(cases[name]))||
     (cuts(name)&&JSON.stringify(data.branches?.map(x=>x.summary.handoff_ps))!==JSON.stringify(cuts(name))))
    throw Error("Incompatible checkpoint for "+name);

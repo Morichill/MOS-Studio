@@ -122,9 +122,32 @@ const precision={reference:{},fine:checks.fine,step1:checks.step1,joint:checks.j
 for(let s=4;s<12;s++)for(const [kind,v] of Object.entries(precision)){
  define("precision","j_"+kind+"_s"+s,teng(1,.6,s,{...v,emc:{...v.emc,end_ps:20}}));
 }
+// Joint control of the split integrator on a finer spatial mesh.
+// Compare against the same seed at 1 fs both with and without mesh
+// refinement, and against 2 fs on the original mesh.
+for(let s=0;s<4;s++){
+ define("splitMesh","x_mesh_v1_s"+s,teng(1,.6,s,{device:mesh1,
+   emc:{integrator:"split",end_ps:20,weight:3,dt_fs:1}}));
+ define("splitAxes","x_spatial_v1_s"+s,teng(1,.6,s,{device:mesh1,
+   emc:{integrator:"split",end_ps:20,weight:6,dt_fs:1}}));
+ define("splitAxes","x_weight_v1_s"+s,teng(1,.6,s,{
+   emc:{integrator:"split",end_ps:20,weight:3,dt_fs:1}}));
+}
 // Frozen matrix for 2.18. Keep the extra sensitivity and precision
 // campaigns available by name without mixing unfinished jobs into it.
 sets.release=["teng","borzdov","convergence","partial","tail","mechanisms","weakSignal","split","binary"].flatMap(k=>sets[k]);
 sets.extended=["refine","density","precision"].flatMap(k=>sets[k]);
+// Matched to m_direct and m_nplus. Change only the last 25 nm of
+// each extension or the law of incidence at its outer surface.
+for(let s=0;s<2;s++)for(const vg of [0,1])for(const vd of [.6,1,.1]){
+ const key="_v"+vg+"d"+vd*10+"_s"+s;
+ const emc={end_ps:25,detail:"mechanisms",contactDonors_cm3:9e18,contact_nm:25};
+ define("contacts","z_tip"+key,teng(vg,vd,s,{emc}));
+ if(vd!==.1){
+   define("degenerate","z_fd"+key,teng(vg,vd,s,{emc:{...emc,reservoir:"fd"}}));
+   define("bath","z_bath"+key,teng(vg,vd,s,{emc:{...emc,contactDonors_cm3:0,reservoir:"fd"}}));
+ }
+}
+sets.terminals=[...sets.contacts,...sets.degenerate,...sets.bath];
 module.exports={cases,sets,seeds,define,select,screen,teng,borzdov,checks,mesh1,mesh2,partial,cut_ps,precision,
                mechanisms,stricter,splitChecks,dopants,works};

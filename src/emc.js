@@ -10,20 +10,23 @@ const controls={
  seed:2027,dt_fs:2,weight:6,minPhoto:64,capacity:60000,relax_ps:4,end_ps:15,bin_fs:100,
  bin_meV:1,acoustic:1,phonons:1,impurities:1,screen_cm3:1e18,diffuse:.12,holeRate:1,
  resistance_ohm:0,capacitance_fF:0,bandwidth_GHz:20,detail:"trace",fieldMode:"coupled",integrator:"explicit",
- pairs:"none",snapshot_ps:-1
+ pairs:"none",snapshot_ps:-1,reservoir:"mb",contactDonors_cm3:0,contact_nm:25
 };
 const bounds={seed:[1,4294967295],dt_fs:[.1,5],weight:[.01,100],minPhoto:[1,50000],
  capacity:[128,500000],relax_ps:[0,200],end_ps:[.1,2000],bin_fs:[.1,10000],
  bin_meV:[.1,5],acoustic:[0,10],phonons:[0,10],impurities:[0,10],screen_cm3:[1e16,1e20],
  diffuse:[0,1],holeRate:[.25,12],resistance_ohm:[0,5000],capacitance_fF:[0,1e5],bandwidth_GHz:[0,10000],
- snapshot_ps:[-1,2000]};
+ snapshot_ps:[-1,2000],contactDonors_cm3:[0,2e19],contact_nm:[1,1000]};
 function settings(raw={}){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid EMC experiment");
  const {device,light,emc,fingers=1,pitch_um,groups,reverse=false,...rest}=raw;
  if(Object.keys(rest).length)throw Error("Unknown EMC option "+Object.keys(rest)[0]);
  const p=J.settings(device),l=I.settings(light),c=J.checked(emc??{},controls,bounds,
     {detail:["trace","summary","full","mechanisms"],fieldMode:["coupled","dark"],integrator:["explicit","split"],
-     pairs:["none","packets","electrons","mobile"]},"emc");
+     pairs:["none","packets","electrons","mobile"],reservoir:["mb","fd"]},"emc");
+ if(c.contactDonors_cm3&&(c.contactDonors_cm3<=p.acceptors_cm3||
+      c.contact_nm>p.extension_nm||c.contact_nm<2*p.extension_nm/p.access))
+   throw Error("Contact requires n-type doping and a length between two access cells and the full extension");
  if(c.pairs!=="none"&&c.minPhoto!==1)throw Error("Equal-weight packets require emc.minPhoto=1");
  if(c.snapshot_ps!==-1&&(c.snapshot_ps<0||c.snapshot_ps>c.end_ps||c.detail!=="full"))
    throw Error("Set detail=full and choose snapshot_ps between zero and end_ps");
@@ -119,7 +122,7 @@ function snapshot({worlds,dark,device,time}){
 }
 function simulate(raw,progress=()=>{},finish=null,probe=null){
  const cfg=settings(raw),{device:p,light:l,emc:c,fingers}=cfg;
- const device=PIC.prepare(p),{g,dc,nt}=device,tables=V.makeTables(p.temperature_K,c);
+ const device=PIC.prepare(p,c),{g,dc,nt}=device,tables=V.makeTables(p.temperature_K,c);
  const sources=groupSources(cfg,g),dark=world(device,c,tables);
  const worlds=sources.map(({count,optical,fingers:members},index)=>{
    const pulse=G.pulse(p,g,l,{...c,seed:G.hash(c.seed+index)},optical);
@@ -235,6 +238,8 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
  const ledgers=[background,...blocks],pairs=blocks.reduce((s,b)=>s+b.fingers.length*b.generated,0);
  const dcD=darkSum*fingers/(end-first);
  const flags=["CLASSICAL_MB","FIXED_TRAP_CHARGE","FAST_WINDOW","MODEL_GEOMETRY"];
+ if(c.reservoir==="fd")flags.push("FD_INJECTION_ONLY");
+ if(c.contactDonors_cm3)flags.push("CONTACT_PROFILE");
  if(c.fieldMode==="dark")flags.push("PRESCRIBED_DARK_FIELD");
  if(c.pairs==="electrons"||c.pairs==="mobile")flags.push("BINARY_SCATTERING");
  if(ledgers.some(v=>v.pairError_eV>1e-9||v.omittedWeight>.01*v.mobileWeight))flags.push("CHECK_BINARY");
@@ -251,6 +256,10 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
    errorParticles:Math.max(...ledgers.flatMap(v=>[Math.abs(v.residualN),Math.abs(v.residualH)])),
    errorKinetic_eV:Math.max(...ledgers.map(v=>Math.abs(v.residual_eV))),
    maxFlight_nm:Math.max(...ledgers.map(v=>v.maxFlight_nm)),flags};
+ if(c.reservoir==="fd"||c.contactDonors_cm3){
+   summary.incomingElectron_mA=dark.fluxes[0]*fingers*Q;
+   summary.incomingHole_mA=dark.fluxes[1]*fingers*Q;
+ }
  const result={config:cfg,summary,trace,blocks,background,...maps};
  if(finish)result.continuation=finish({device,dark,worlds,read,integral,measured,cfg,time:end*dt});
  return result;

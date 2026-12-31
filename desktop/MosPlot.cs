@@ -22,6 +22,11 @@ sealed class MosPlot : Control {
     public string XName,Axis,Units;
     public bool Time,Map,Signed;
     public bool Observations;
+    // Optional on a linear plot. A half-width belongs to one named series,
+    // never to maxima or reference values displayed alongside that series.
+    public string IntervalSeries,IntervalHalf;
+    public bool SampleTicks;
+    public double? MarkedX {get;set;}
     public double Mult=1;
     public int Kind;
     public string Message;
@@ -46,6 +51,7 @@ sealed class MosPlot : Control {
         if(Kind==5)return Math.Log10(Math.Max(Math.Abs(y),1e-18));
         return y;
     }
+    double Half(Row r){return N(r,IntervalHalf)*Math.Abs(Mult);}
     void TextAt(Graphics g,string label,Color c,float x,float y,float width,ContentAlignment where,bool bold=false){
         var align=where==ContentAlignment.MiddleRight?TextFormatFlags.Right:
             where==ContentAlignment.MiddleCenter?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left;
@@ -101,7 +107,12 @@ sealed class MosPlot : Control {
         double low=Double.PositiveInfinity,high=Double.NegativeInfinity;
         double a=Data.Min(r=>X(r)),b=Data.Max(r=>X(r));
         for(int i=0;i<Keys.Length;i++){
-            low=Math.Min(low,Data.Min(r=>Y(r,i)));high=Math.Max(high,Data.Max(r=>Y(r,i)));
+            if(Keys[i]==IntervalSeries){
+                low=Math.Min(low,Data.Min(r=>Y(r,i)-Half(r)));
+                high=Math.Max(high,Data.Max(r=>Y(r,i)+Half(r)));
+            }else{
+                low=Math.Min(low,Data.Min(r=>Y(r,i)));high=Math.Max(high,Data.Max(r=>Y(r,i)));
+            }
         }
         if(!(b>a))b=a+1;
         if(!(high>low)){low-=.5;high+=.5;}
@@ -124,15 +135,23 @@ sealed class MosPlot : Control {
                 if(axis.Count>10)axis=axis.Where((v,k)=>k%2==0||v==0).ToList();
             }
             bool ordinal=Axis=="ordinal";
-            int ticks=Time?axis.Count-1:ordinal?Math.Min(10,Data.Count-1):6;
+            bool samples=SampleTicks&&!Time&&!ordinal;
+            int ticks=Time?axis.Count-1:samples?Data.Count-1:ordinal?Math.Min(10,Data.Count-1):6;
             int by=1;float last=-100;
             for(int j=0;j<=ticks;j+=by){
-                double x=Time?Clock(axis[j]):a+(b-a)*j/ticks;
+                double x=Time?Clock(axis[j]):samples?X(Data[j]):a+(b-a)*j/ticks;
                 if(ordinal)x=Math.Round(x);
                 if(px(x)<last+38)continue;last=px(x);
                 g.DrawLine(line,px(x),area.Top,px(x),area.Bottom);
                 double val=Time?axis[j]:x;
                 TextAt(g,Num(val),Slate,px(x)-43,area.Bottom+3,86,ContentAlignment.MiddleCenter);
+            }
+        }
+        if(MarkedX.HasValue){
+            float x=px(Time?Clock(MarkedX.Value):MarkedX.Value);
+            using(var mark=new Pen(Slate,1.3f)){
+                mark.DashStyle=DashStyle.Dash;
+                g.DrawLine(mark,x,area.Top,x,area.Bottom);
             }
         }
         if(Axis=="ordinal"){
@@ -154,6 +173,17 @@ sealed class MosPlot : Control {
                 pen.LineJoin=LineJoin.Round;
                 if(i==1&&Keys.Length<=2)pen.DashPattern=new float[]{4,2};
                 if(!Observations||i!=0)g.DrawLines(pen,pts);
+                if(Keys[i]==IntervalSeries){
+                    using(var bar=new Pen(colors[i],1.6f)){
+                        foreach(var row in Data){
+                            double y=Y(row,i),half=Half(row);
+                            float at=px(X(row)),top=py(y+half),bottom=py(y-half);
+                            g.DrawLine(bar,at,top,at,bottom);
+                            g.DrawLine(bar,at-6,top,at+6,top);
+                            g.DrawLine(bar,at-6,bottom,at+6,bottom);
+                        }
+                    }
+                }
                 int x=area.Left+dx*i;
                 g.DrawLine(pen,x,22,x+20,22);TextAt(g,Names[i],Ink,x+26,10,dx-26,ContentAlignment.MiddleLeft,true);
                 if(Observations&&i==0){
@@ -170,7 +200,8 @@ sealed class MosPlot : Control {
             float x=px(X(row));
             using(var pen=new Pen(Slate,1)){pen.DashStyle=DashStyle.Dot;g.DrawLine(pen,x,area.Top,x,area.Bottom);}
             string pos=Axis=="ordinal"?"VGS "+Num(N(row,"gate_V"))+" В   VDS "+Num(N(row,"drain_V"))+" В":Num(N(row,Axis));
-            string values=pos+"   |   "+String.Join("   ·   ",Names.Select((s,i)=>s+"  "+Num(Y(row,i))));
+            string values=pos+"   |   "+String.Join("   ·   ",Names.Select((s,i)=>s+"  "+Num(Y(row,i))+
+                (Keys[i]==IntervalSeries?" ± "+Num(Half(row)):"")));
             TextAt(g,values,Teal,10,Height-31,Width-20,ContentAlignment.MiddleCenter,true);
         }else TextAt(g,Message,Slate,10,Height-31,Width-20,ContentAlignment.MiddleCenter);
     }

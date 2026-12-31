@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using System.Reflection;
-[assembly: AssemblyVersion("2.18.0.0")]
+[assembly: AssemblyVersion("2.19.0.0")]
 [assembly: AssemblyTitle("MOS Studio · Wang")]
 [assembly: AssemblyProduct("MOS Studio")]
 [assembly: AssemblyCompany("Morichill")]
@@ -164,7 +164,7 @@ sealed class Studio:Form {
         b.Cursor=Cursors.Hand;b.Click+=click;parent.Controls.Add(b);
     }
     public Studio(){
-        Text="MOS Studio 2.18   /   Объёмный кремний";
+        Text="MOS Studio 2.19   /   Объёмный кремний";
         Font=Regular;BackColor=Paper;ForeColor=Ink;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(1160,722);MinimumSize=new Size(Width,745);

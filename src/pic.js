@@ -5,7 +5,14 @@ const {q,e0,vec}=require("./physics.js");
 const J=require("./junction.js");
 const {make}=require("./drift.js");
 const Q=q*1e15; // one electron in fC
-function grid(p){
+// Optional raised donor profile only at the two reservoirs. The outer
+// half is a plateau, the inner half joins the access implant smoothly.
+function donorAt(p,contact,distance){
+ if(!contact?.contactDonors_cm3||distance>=contact.contact_nm)return p.donors_cm3;
+ const u=Math.min(1,2*(1-distance/contact.contact_nm));
+ return p.donors_cm3+(contact.contactDonors_cm3-p.donors_cm3)*u*u*(3-2*u);
+}
+function grid(p,contact){
  const nx=p.nx+2*p.access,nz=p.nz,k=nx*nz;
  const h=p.film_nm,L=p.gate_nm/2,r=L+p.extension_nm;
  const j0=h===p.junction_nm?nz:Math.max(1,Math.min(nz-1,Math.round(nz*p.junction_nm/h)));
@@ -21,10 +28,11 @@ function grid(p){
  for(let i=0;i<nx;i++){
    x[i]=.5*(X[i]+X[i+1]);dx[i]=X[i+1]-X[i];
    const edge=.5*(1+Math.tanh((Math.abs(x[i])-L)/p.gradient_nm));
+   const donor=donorAt(p,contact,r-Math.abs(x[i]));
    for(let j=0;j<nz;j++){
      const a=i*nz+j;
      const reach=j0===nz?1:.5*(1+Math.tanh((p.junction_nm-z[j])/p.gradient_nm));
-     const n=p.donors_cm3*edge*reach;
+     const n=donor*edge*reach;
      dop[a]=(n-p.acceptors_cm3)*1e-18;
      ions[a]=(n+p.acceptors_cm3)*1e-18;
      area[a]=dx[i]*dz[j];
@@ -140,8 +148,8 @@ function poisson(p,g,dc,nt){
  }
  return {potential,ex,ez,terminalQ,capacitance,weights,update,shiftSource,alpha};
 }
-function prepare(p){
- const g=grid(p),d=make(p,g),dc=d.dc(),field=poisson(p,g,dc,d.nt);
+function prepare(p,contact){
+ const g=grid(p,contact),d=make(p,g),dc=d.dc(),field=poisson(p,g,dc,d.nt);
  const n=vec(g.k),h=vec(g.k);
  for(let a=0;a<g.k;a++){
    const count=g.area[a]*p.width_um;
@@ -149,4 +157,4 @@ function prepare(p){
  }
  return {p,g,dc,n,h,nt:d.nt,field};
 }
-module.exports={grid,factor,poisson,prepare,Q};
+module.exports={grid,factor,poisson,prepare,donorAt,Q};

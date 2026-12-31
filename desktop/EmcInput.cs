@@ -23,7 +23,9 @@ sealed partial class EmcLab {
     readonly CheckBox relax=new CheckBox();
     readonly CheckBox split=new CheckBox(),frozen=new CheckBox();
     readonly ComboBox repeats=new ComboBox(),workers=new ComboBox(),pairs=new ComboBox();
+    readonly ComboBox reservoir=new ComboBox();
     static readonly string[] pairModes={"none","packets","electrons","mobile"};
+    static readonly string[] contactModes={"mb","fd"};
     Process job;
     string pending,last;
     string personalBias;
@@ -117,6 +119,17 @@ sealed partial class EmcLab {
             if(!filling&&pairs.SelectedIndex>0)edits["emc.minPhoto"].Text="1";
             edits["emc.minPhoto"].Enabled=pairs.SelectedIndex==0;Edited();
         };
+        var contacts=Page("Контакты");
+        Entry(contacts,"emc.contactDonors_cm3","Доноры у контакта, см⁻³");
+        Entry(contacts,"emc.contact_nm","Длина контакта, нм");
+        TextAt(contacts,"Инжекция",11,85,96,28,regular,ink);
+        Choice(contacts,reservoir,110,85,200,"Максвелл–Больцман","Ферми–Дирак");
+        reservoir.AccessibleName="Распределение входящих носителей";
+        reservoir.SelectedIndexChanged+=delegate{Edited();};
+        TextAt(contacts,"Профиль доноров",12,133,296,29,bold,teal);
+        TextAt(contacts,"Ноль сохраняет легирование n⁺. Другую концентрацию задайте выше уровня акцепторов, до 2·10¹⁹ см⁻³. Длина профиля с каждой стороны должна охватывать хотя бы две ячейки и помещаться в области истока или стока.",12,163,302,132,small,slate);
+        TextAt(contacts,"Входящие носители",12,306,296,29,bold,teal);
+        TextAt(contacts,"Выбор меняет распределение электронов и дырок, поступающих в прибор. Кинетика внутри образца остаётся классической. Параметры применяются при новом расчёте.",12,336,302,95,small,slate);
     }
     static string Format(double value){return value.ToString("R",CultureInfo.InvariantCulture);}
     void Edited(){
@@ -130,6 +143,31 @@ sealed partial class EmcLab {
         if(result==null)throw new InvalidDataException("Проверьте раздел "+path[0]);
         return result;
     }
+    static double ValueOr(Options values,string key,double fallback){
+        object item;
+        if(!values.TryGetValue(key,out item))return fallback;
+        if(item==null||item is bool||item is string)throw new InvalidDataException("Проверьте число "+key+".");
+        return Convert.ToDouble(item,CultureInfo.InvariantCulture);
+    }
+    static int CheckContacts(Options raw){
+        var control=(Options)raw["emc"];
+        int mode=control.ContainsKey("reservoir")?Array.IndexOf(contactModes,control["reservoir"] as string):0;
+        if(mode<0)throw new InvalidDataException("Для инжекции выберите mb или fd.");
+        double donors=ValueOr(control,"contactDonors_cm3",0),width=ValueOr(control,"contact_nm",25);
+        if(!(donors>=0&&donors<=2e19&&width>=1&&width<=1000))
+            throw new InvalidDataException("Доноры у контакта от 0 до 2·10¹⁹ см⁻³, длина от 1 до 1000 нм.");
+        if(donors>0){
+            var device=(Options)raw["device"];
+            if(device.ContainsKey("acceptors_cm3")&&donors<=ValueOr(device,"acceptors_cm3",0))
+                throw new InvalidDataException("У контакта концентрация доноров должна быть выше концентрации акцепторов.");
+            if(device.ContainsKey("extension_nm")){
+                double length=ValueOr(device,"extension_nm",0);
+                if(width>length||device.ContainsKey("access")&&width<2*length/ValueOr(device,"access",0))
+                    throw new InvalidDataException("Профиль контакта должен охватывать минимум две ячейки и помещаться в области истока или стока.");
+            }
+        }
+        return mode;
+    }
     void Apply(Options raw){
         if(raw==null||!raw.ContainsKey("device")||!raw.ContainsKey("light"))throw new InvalidDataException("Ожидается задание Монте-Карло.");
         var copy=new Dictionary<string,string>();
@@ -140,6 +178,9 @@ sealed partial class EmcLab {
             copy[pair.Key]=part.TryGetValue(keys.Last(),out value)?Format(Convert.ToDouble(value,CultureInfo.InvariantCulture)):"";
         }
         var control=(Options)raw["emc"];
+        int injection=CheckContacts(raw);
+        if(!control.ContainsKey("contactDonors_cm3"))copy["emc.contactDonors_cm3"]="0";
+        if(!control.ContainsKey("contact_nm"))copy["emc.contact_nm"]="25";
         int gas=control.ContainsKey("pairs")?Array.IndexOf(pairModes,Convert.ToString(control["pairs"])):0;
         if(gas<0||gas>0&&copy["emc.minPhoto"]!="1")throw new InvalidDataException("Проверьте режим пар и minPhoto = 1.");
         int count=1,threads=1;
@@ -160,6 +201,7 @@ sealed partial class EmcLab {
             foreach(var pair in edits)pair.Value.Text=copy[pair.Key];
             relax.Checked=raw.ContainsKey("continuation");
             split.Checked=mode=="split";frozen.Checked=fieldMode=="dark";
+            reservoir.SelectedIndex=injection;
             repeats.SelectedIndex=count-1;workers.SelectedIndex=threads-1;pairs.SelectedIndex=gas;
         }finally{filling=false;}
     }
@@ -179,6 +221,8 @@ sealed partial class EmcLab {
         controls["integrator"]=split.Checked?"split":"explicit";
         controls["fieldMode"]=frozen.Checked?"dark":"coupled";
         controls["pairs"]=pairModes[pairs.SelectedIndex];
+        controls["reservoir"]=contactModes[reservoir.SelectedIndex];
+        CheckContacts(raw);
         if(controls.ContainsKey("snapshot_ps")&&Convert.ToDouble(controls["snapshot_ps"])>=0)controls["detail"]="full";
         if(workers.SelectedIndex>repeats.SelectedIndex)throw new InvalidDataException("Число потоков не должно превышать число повторов.");
         if(repeats.SelectedIndex>0)raw["replicas"]=new Options{{"count",repeats.SelectedIndex+1},{"workers",workers.SelectedIndex+1}};

@@ -1,6 +1,6 @@
 # MOS Studio 2.18.0
 
-[Установщик](../downloads/MOS-Studio-2.18.0.msi) · [Переносимая сборка](../downloads/MOS-Studio-2.18.0-win.zip) · [SHA-256](../downloads/SHA256SUMS.txt) · [Руководство](EMC-2.18.md) · [Отчёт](EMC-2.18.pdf) · [Доклад](Brief-2.18.pdf)
+[Установщик](../downloads/MOS-Studio-2.18.0.msi) · [Переносимая сборка](../downloads/MOS-Studio-2.18.0-win.zip) · [SHA-256](../downloads/SHA256SUMS-2.18.0.txt) · [Руководство](EMC-2.18.md) · [Отчёт](EMC-2.18.pdf) · [Доклад](Brief-2.18.pdf)
 
 ## Что изменилось
 

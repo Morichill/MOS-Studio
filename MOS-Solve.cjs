@@ -6587,7 +6587,14 @@ const {q,e0,vec}=require("./physics.js");
 const J=require("./junction.js");
 const {make}=require("./drift.js");
 const Q=q*1e15; // one electron in fC
-function grid(p){
+// Optional raised donor profile only at the two reservoirs. The outer
+// half is a plateau, the inner half joins the access implant smoothly.
+function donorAt(p,contact,distance){
+ if(!contact?.contactDonors_cm3||distance>=contact.contact_nm)return p.donors_cm3;
+ const u=Math.min(1,2*(1-distance/contact.contact_nm));
+ return p.donors_cm3+(contact.contactDonors_cm3-p.donors_cm3)*u*u*(3-2*u);
+}
+function grid(p,contact){
  const nx=p.nx+2*p.access,nz=p.nz,k=nx*nz;
  const h=p.film_nm,L=p.gate_nm/2,r=L+p.extension_nm;
  const j0=h===p.junction_nm?nz:Math.max(1,Math.min(nz-1,Math.round(nz*p.junction_nm/h)));
@@ -6603,10 +6610,11 @@ function grid(p){
  for(let i=0;i<nx;i++){
    x[i]=.5*(X[i]+X[i+1]);dx[i]=X[i+1]-X[i];
    const edge=.5*(1+Math.tanh((Math.abs(x[i])-L)/p.gradient_nm));
+   const donor=donorAt(p,contact,r-Math.abs(x[i]));
    for(let j=0;j<nz;j++){
      const a=i*nz+j;
      const reach=j0===nz?1:.5*(1+Math.tanh((p.junction_nm-z[j])/p.gradient_nm));
-     const n=p.donors_cm3*edge*reach;
+     const n=donor*edge*reach;
      dop[a]=(n-p.acceptors_cm3)*1e-18;
      ions[a]=(n+p.acceptors_cm3)*1e-18;
      area[a]=dx[i]*dz[j];
@@ -6722,8 +6730,8 @@ function poisson(p,g,dc,nt){
  }
  return {potential,ex,ez,terminalQ,capacitance,weights,update,shiftSource,alpha};
 }
-function prepare(p){
- const g=grid(p),d=make(p,g),dc=d.dc(),field=poisson(p,g,dc,d.nt);
+function prepare(p,contact){
+ const g=grid(p,contact),d=make(p,g),dc=d.dc(),field=poisson(p,g,dc,d.nt);
  const n=vec(g.k),h=vec(g.k);
  for(let a=0;a<g.k;a++){
    const count=g.area[a]*p.width_um;
@@ -6731,7 +6739,7 @@ function prepare(p){
  }
  return {p,g,dc,n,h,nt:d.nt,field};
 }
-module.exports={grid,factor,poisson,prepare,Q};
+module.exports={grid,factor,poisson,prepare,donorAt,Q};
 
 },
 "src/inject.js":function(module,require){
@@ -6831,15 +6839,17 @@ function baths(device,cfg){
  }
  const ports=[];
  for(let t=0;t<2;t++)for(let sign=0;sign<2;sign++){
-   const cdf=[];
+   const cdf=[],layers=[];
    let flux=0;
    for(let j=0;j<g.j0;j++){
      const d=g.dop[(t?g.nx-1:0)*g.nz+j];
      const density=ni*Math.exp((sign?-1:1)*Math.asinh(d/(2*ni)));
-     flux+=density*g.dz[j]*p.width_um*bath[sign].speed;
+     const incident=cfg.reservoir==="fd"?V.fermiReservoir(p.temperature_K,!!sign,density):bath[sign];
+     layers.push(incident);
+     flux+=density*g.dz[j]*p.width_um*incident.speed;
      cdf.push(flux);
    }
-   ports.push({t,sign,cdf,flux,rate:flux/cfg.weight,phase:contact()});
+   ports.push({t,sign,cdf,layers,flux,rate:flux/cfg.weight,phase:contact()});
  }
  let sequence=0;
  function inject(bank,dt,into){
@@ -6850,7 +6860,7 @@ function baths(device,cfg){
        port.phase--;
        const j=V.pick(port.cdf,contact()),z=g.Z[j]+contact()*g.dz[j];
        const x=port.t?g.r:-g.r,side=port.t?-1:1;
-       const momentum=V.thermal(bath[port.sign],contact,side);
+       const momentum=V.thermal(port.layers[j],contact,side);
        const key=hash((++sequence)^cfg.seed^0xa923b421);
        bank.add(x,z,momentum,cfg.weight,key,port.phase/port.rate);
        into[port.t]+=port.sign?cfg.weight:-cfg.weight;
@@ -6949,7 +6959,7 @@ function reservoir(T,hole){
    normalization+=Math.sqrt(x*(1+eta*x))*(1+2*eta*x)*Math.exp(-x)*step;
    energyCdf[i]=normalization;
  }
- // Analytic Fermi-Boltzmann integral for parabolic bands.
+ // Analytic Maxwell-Boltzmann integral for parabolic bands.
  if(!alpha)normalization=Math.sqrt(Math.PI)/2;
  const factor=Math.sqrt(theta)*(1+2*alpha*theta)/(4*normalization);
  let total=0,sum=0;
@@ -6959,6 +6969,50 @@ function reservoir(T,hole){
    population[i-start]=total;flux[i-start]=sum;
  }
  return {start,population,flux,theta,alpha,energyCdf,step,speed:factor*sum/total};
+}
+// Boundary distribution at fixed density (units of 10^18 cm^-3).
+// Integrate over u=sqrt(E/kT) to remove the DOS singular derivative.
+// Each band has two spins; degeneracy over valleys is explicit. Only
+// incoming particles are drawn from this law. The silicon interior
+// still uses the classical collision operator and potential reference.
+function fermiReservoir(T,hole,density){
+ if(!(T>0&&Number.isFinite(T)&&density>0&&Number.isFinite(density)))
+   throw Error("Invalid Fermi reservoir");
+ const bath=reservoir(T,hole),{theta,alpha,population,flux}=bath;
+ const N=1024,du=Math.sqrt(48)/N;
+ const populationCdf=vec(N),fluxCdf=vec(N),w=vec(N),j=vec(N),ex=vec(N);
+ const masses=population.at(-1);
+ const scale=masses*1e-24*(2*m0*q*theta/(hbar*hbar))**1.5/(2*Math.PI**2);
+ let dilute=0;
+ for(let i=0;i<N;i++){
+   const u=(i+.5)*du,x=u*u,g=x*(1+alpha*theta*x);
+   ex[i]=Math.exp(x);
+   w[i]=2*du*u*Math.sqrt(g)*(1+2*alpha*theta*x);
+   j[i]=2*du*u*g;
+   dilute+=w[i]/ex[i];
+ }
+ function integral(eta,record){
+   const factor=Math.exp(-eta);
+   let a=0,b=0;
+   for(let i=0;i<N;i++){
+     const f=1/(1+factor*ex[i]);
+     a+=w[i]*f;
+     if(record){
+       b+=j[i]*f;
+       populationCdf[i]=a;fluxCdf[i]=b;
+     }
+   }
+   return scale*a;
+ }
+ let lo=Math.log(density/(scale*dilute))-1,hi=16;
+ if(lo>=hi||integral(hi,false)<density)throw Error("Fermi density outside quadrature range");
+ for(let k=0;k<52;k++){
+   const mid=.5*(lo+hi);
+   if(integral(mid,false)<density)lo=mid;else hi=mid;
+ }
+ const eta=.5*(lo+hi),resolved=integral(eta,true);
+ const speed=.25*Math.sqrt(theta)*flux.at(-1)/masses*fluxCdf.at(-1)/populationCdf.at(-1);
+ return {...bath,eta,resolved,speed,energyCdf:populationCdf,fluxCdf,du};
 }
 function pick(cdf,u){
  let lo=0,hi=cdf.length-1;
@@ -6972,7 +7026,12 @@ function pick(cdf,u){
 function thermal(r,rand,side=0){
  const band=r.start+pick(side?r.flux:r.population,rand());
  let e;
- if(!side){
+ if(r.fluxCdf){
+   const cdf=side?r.fluxCdf:r.energyCdf;
+   const u=rand(),i=pick(cdf,u),prev=i?cdf[i-1]:0;
+   const root=r.du*(i+(u*cdf.at(-1)-prev)/(cdf[i]-prev));
+   e=r.theta*root*root;
+ }else if(!side){
    const u=rand(),i=pick(r.energyCdf,u),prev=i?r.energyCdf[i-1]:0;
    e=r.theta*r.step*(i+(u*r.energyCdf.at(-1)-prev)/(r.energyCdf[i]-prev));
  }else{
@@ -6988,7 +7047,7 @@ function otherValley(id,u){
  // One of four valleys in the two different longitudinal directions.
  return ((id&~1)+2+Math.floor(4*u))%6;
 }
-module.exports={bands,gamma,energy,dos,mechanisms,impurity,makeTables,thermal,reservoir,pick,otherValley};
+module.exports={bands,gamma,energy,dos,mechanisms,impurity,makeTables,thermal,reservoir,fermiReservoir,pick,otherValley};
 
 },
 "src/coulomb.js":function(module,require){
@@ -7470,20 +7529,23 @@ const controls={
  seed:2027,dt_fs:2,weight:6,minPhoto:64,capacity:60000,relax_ps:4,end_ps:15,bin_fs:100,
  bin_meV:1,acoustic:1,phonons:1,impurities:1,screen_cm3:1e18,diffuse:.12,holeRate:1,
  resistance_ohm:0,capacitance_fF:0,bandwidth_GHz:20,detail:"trace",fieldMode:"coupled",integrator:"explicit",
- pairs:"none",snapshot_ps:-1
+ pairs:"none",snapshot_ps:-1,reservoir:"mb",contactDonors_cm3:0,contact_nm:25
 };
 const bounds={seed:[1,4294967295],dt_fs:[.1,5],weight:[.01,100],minPhoto:[1,50000],
  capacity:[128,500000],relax_ps:[0,200],end_ps:[.1,2000],bin_fs:[.1,10000],
  bin_meV:[.1,5],acoustic:[0,10],phonons:[0,10],impurities:[0,10],screen_cm3:[1e16,1e20],
  diffuse:[0,1],holeRate:[.25,12],resistance_ohm:[0,5000],capacitance_fF:[0,1e5],bandwidth_GHz:[0,10000],
- snapshot_ps:[-1,2000]};
+ snapshot_ps:[-1,2000],contactDonors_cm3:[0,2e19],contact_nm:[1,1000]};
 function settings(raw={}){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid EMC experiment");
  const {device,light,emc,fingers=1,pitch_um,groups,reverse=false,...rest}=raw;
  if(Object.keys(rest).length)throw Error("Unknown EMC option "+Object.keys(rest)[0]);
  const p=J.settings(device),l=I.settings(light),c=J.checked(emc??{},controls,bounds,
     {detail:["trace","summary","full","mechanisms"],fieldMode:["coupled","dark"],integrator:["explicit","split"],
-     pairs:["none","packets","electrons","mobile"]},"emc");
+     pairs:["none","packets","electrons","mobile"],reservoir:["mb","fd"]},"emc");
+ if(c.contactDonors_cm3&&(c.contactDonors_cm3<=p.acceptors_cm3||
+      c.contact_nm>p.extension_nm||c.contact_nm<2*p.extension_nm/p.access))
+   throw Error("Contact requires n-type doping and a length between two access cells and the full extension");
  if(c.pairs!=="none"&&c.minPhoto!==1)throw Error("Equal-weight packets require emc.minPhoto=1");
  if(c.snapshot_ps!==-1&&(c.snapshot_ps<0||c.snapshot_ps>c.end_ps||c.detail!=="full"))
    throw Error("Set detail=full and choose snapshot_ps between zero and end_ps");
@@ -7579,7 +7641,7 @@ function snapshot({worlds,dark,device,time}){
 }
 function simulate(raw,progress=()=>{},finish=null,probe=null){
  const cfg=settings(raw),{device:p,light:l,emc:c,fingers}=cfg;
- const device=PIC.prepare(p),{g,dc,nt}=device,tables=V.makeTables(p.temperature_K,c);
+ const device=PIC.prepare(p,c),{g,dc,nt}=device,tables=V.makeTables(p.temperature_K,c);
  const sources=groupSources(cfg,g),dark=world(device,c,tables);
  const worlds=sources.map(({count,optical,fingers:members},index)=>{
    const pulse=G.pulse(p,g,l,{...c,seed:G.hash(c.seed+index)},optical);
@@ -7695,6 +7757,8 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
  const ledgers=[background,...blocks],pairs=blocks.reduce((s,b)=>s+b.fingers.length*b.generated,0);
  const dcD=darkSum*fingers/(end-first);
  const flags=["CLASSICAL_MB","FIXED_TRAP_CHARGE","FAST_WINDOW","MODEL_GEOMETRY"];
+ if(c.reservoir==="fd")flags.push("FD_INJECTION_ONLY");
+ if(c.contactDonors_cm3)flags.push("CONTACT_PROFILE");
  if(c.fieldMode==="dark")flags.push("PRESCRIBED_DARK_FIELD");
  if(c.pairs==="electrons"||c.pairs==="mobile")flags.push("BINARY_SCATTERING");
  if(ledgers.some(v=>v.pairError_eV>1e-9||v.omittedWeight>.01*v.mobileWeight))flags.push("CHECK_BINARY");
@@ -7711,6 +7775,10 @@ function simulate(raw,progress=()=>{},finish=null,probe=null){
    errorParticles:Math.max(...ledgers.flatMap(v=>[Math.abs(v.residualN),Math.abs(v.residualH)])),
    errorKinetic_eV:Math.max(...ledgers.map(v=>Math.abs(v.residual_eV))),
    maxFlight_nm:Math.max(...ledgers.map(v=>v.maxFlight_nm)),flags};
+ if(c.reservoir==="fd"||c.contactDonors_cm3){
+   summary.incomingElectron_mA=dark.fluxes[0]*fingers*Q;
+   summary.incomingHole_mA=dark.fluxes[1]*fingers*Q;
+ }
  const result={config:cfg,summary,trace,blocks,background,...maps};
  if(finish)result.continuation=finish({device,dark,worlds,read,integral,measured,cfg,time:end*dt});
  return result;
@@ -8070,6 +8138,204 @@ async function repeat(input,progress=()=>{},file=process.argv[1]){
 module.exports={plan,repeat,worker,merge,seeds,critical};
 
 },
+"src/contacts.js":function(module,require){
+"use strict";
+// Algebraic reference for the two contact baths, before any DC,
+// Monte Carlo or continuation calculation. Each row is one face and
+// one carrier type. No fitted current, gain or transport parameters.
+const E=require("./emc.js"),P=require("./pic.js"),V=require("./valleys.js"),J=require("./junction.js");
+
+function inspect(raw){
+ const cfg=E.settings(raw);
+ const {device:p,emc:c,fingers}=cfg,g=P.grid(p,c),{ni}=J.material(p);
+ const rows=[],profile=[],T=p.temperature_K,area=p.width_um*fingers;
+ const totals={};
+ for(const [port,i] of [["S",0],["D",g.nx-1]]){
+   for(const [carrier,hole] of [["n",false],["p",true]]){
+     const classical=V.reservoir(T,hole);
+     let mb=0,fd=0,number=0;
+     for(let j=0;j<g.j0;j++){
+       const net=g.dop[i*g.nz+j];
+       const u=Math.asinh(net/(2*ni));
+       const density=ni*Math.exp(hole?-u:u);
+       const bath=V.fermiReservoir(T,hole,density);
+       const scale=P.Q*density*g.dz[j]*area;
+       const mb_mA=scale*classical.speed,fd_mA=scale*bath.speed;
+       rows.push({port,carrier,z_nm:g.z[j],dz_nm:g.dz[j],area_um2:area*g.dz[j]*.001,
+         net_cm3:net*1e18,density_cm3:density*1e18,eta:bath.eta,edgeOccupation:1/(1+Math.exp(-bath.eta)),
+         mb_nm_ps:classical.speed,fd_nm_ps:bath.speed,mb_mA,fd_mA,
+         incoming_mA:c.reservoir==="fd"?fd_mA:mb_mA});
+       mb+=mb_mA;fd+=fd_mA;number+=density*g.dz[j]*area;
+     }
+     const key=port+carrier;
+     totals[key+"_mb_mA"]=mb;totals[key+"_fd_mA"]=fd;
+     totals[key+"_deltaPct"]=100*(fd/mb-1);
+     totals[key+"_per_nm"]=number;
+     totals[key+"_incoming_mA"]=c.reservoir==="fd"?fd:mb;
+   }
+ }
+ for(let i=0;i<g.nx;i++)for(let j=0;j<g.nz;j++){
+   const k=i*g.nz+j;
+   profile.push({x_nm:g.x[i],z_nm:g.z[j],dx_nm:g.dx[i],dz_nm:g.dz[j],
+     donors_cm3:g.dop[k]*1e18+p.acceptors_cm3,net_cm3:g.dop[k]*1e18,
+     ions_cm3:g.ions[k]*1e18});
+ }
+ return {rows,profile,summary:{temperature_K:T,fingers,area_um2:area*p.junction_nm*.001,
+    reservoir:c.reservoir,contact_nm:c.contactDonors_cm3?c.contact_nm:0,
+    contactDonors_cm3:c.contactDonors_cm3||p.donors_cm3,...totals}};
+}
+module.exports={inspect};
+
+},
+"src/decay.js":function(module,require){
+"use strict";
+// Conditional regression on non-overlapping charge increments. PS, mA,
+// pC. The sum of the amplitudes is given independently. Only the early
+// windows choose a fit. Future samples are never consulted in the solve.
+const defaults={begin_ps:100,split_ps:3000,end_ps:10000,bin_ps:100,origin_ps:0,
+ baseline_uA:0,peak_mA:0,fast_ps:0,slow_ns:null,min_ps:200,max_ps:20000,grid:201};
+
+function validate(config){
+ if(!config||typeof config!=="object"||Array.isArray(config))throw Error("Expected decay parameters");
+ for(const k of Object.keys(config))if(!Object.hasOwn(defaults,k))throw Error("Unknown decay field "+k);
+ const p={...defaults,...config};
+ for(const [k,v] of Object.entries(p))if(!Number.isFinite(v)&&!(k==="slow_ns"&&v===null))
+   throw Error("Invalid decay parameter "+k);
+ const train=(p.split_ps-p.begin_ps)/p.bin_ps,check=(p.end_ps-p.split_ps)/p.bin_ps;
+ if(!(p.peak_mA>0&&p.peak_mA<=1e5&&p.bin_ps>=.001&&p.fast_ps>=.001&&
+    p.min_ps>p.fast_ps&&p.max_ps>p.min_ps&&p.max_ps<=1e9&&
+    (p.slow_ns===null||p.slow_ns*1000>p.max_ps&&p.slow_ns<=1e8)&&
+    p.begin_ps>=p.origin_ps&&p.end_ps<=1e9&&p.origin_ps>=-1e9&&
+    Math.abs(p.baseline_uA)<=1e8&&Number.isInteger(train)&&train>=4&&Number.isInteger(check)&&check>=1&&
+    Number.isInteger(p.grid)&&p.grid>=3&&p.grid<=2001&&train+check<=10000&&p.grid*train<=2e6))
+   throw Error("Invalid decay windows or time constants");
+ return p;
+}
+function parse(text){
+ const lines=text.replace(/^\uFEFF/,"").trim().split(/\r?\n/);
+ if(lines.shift()?.trim()!=="time_ps,charge_pC"||lines.length>50000)throw Error("Expected time_ps,charge_pC");
+ return lines.map(line=>{
+   const values=line.split(",").map(x=>x.trim());
+   if(values.length!==2||values.some(v=>!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(v)))
+     throw Error("Expected two finite numeric cells");
+   return {time_ps:Number(values[0]),charge_pC:Number(values[1])};
+ });
+}
+function bins(p,points){
+ if(!Array.isArray(points)||points.length<2||points.length>50000)throw Error("Invalid charge table");
+ let before=-Infinity;
+ for(const r of points){
+   if(!r||!Number.isFinite(r.time_ps)||!Number.isFinite(r.charge_pC)||
+     Math.abs(r.charge_pC)>1e12||r.time_ps<=before)throw Error("Expected increasing times and finite charges");
+   before=r.time_ps;
+ }
+ // Deliberately require all boundaries, including the train/test split.
+ // Interpolation across it would leak future charge into the fit.
+ let cursor=0;
+ function sample(t){
+   const eps=Math.min(1e-6*p.bin_ps,1e-9*Math.max(1,Math.abs(t)));
+   while(cursor<points.length&&points[cursor].time_ps<t-eps)cursor++;
+   if(cursor===points.length||Math.abs(points[cursor].time_ps-t)>eps)throw Error("Missing charge at "+t+" ps");
+   return points[cursor].charge_pC;
+ }
+ const result=[],train=(p.split_ps-p.begin_ps)/p.bin_ps;
+ let left=p.begin_ps,prev=sample(left);
+ const count=train+(p.end_ps-p.split_ps)/p.bin_ps;
+ for(let i=0;i<count;i++){
+   const right=p.begin_ps+(i+1)*p.bin_ps,now=sample(right);
+   const observed_mA=1000*(now-prev)/p.bin_ps-p.baseline_uA*.001;
+   result.push({from_ps:left,to_ps:right,train:+(i<train),observed_mA});
+   prev=now;left=right;
+ }
+ return result;
+}
+function kernel(a,width,tau){
+ return Math.exp(-a/tau)*(-Math.expm1(-width/tau))*tau/width;
+}
+function curve(rows,p,tau){
+ return rows.map(v=>kernel(v.from_ps-p.origin_ps,p.bin_ps,tau));
+}
+// Project the observations onto the convex hull of up to three
+// response vectors. Check each segment and the interior separately.
+// A singular interior optimum is also attained on a segment.
+function project(y,x){
+ if(x.length<1||x.length>3||!y.length||x.some(c=>c.length!==y.length))throw Error("Invalid mixture");
+ let winner=null;
+ function tryPoint(weights){
+   if(weights.some(w=>w<0||!Number.isFinite(w)))return;
+   let loss=0;
+   for(let i=0;i<y.length;i++){
+     let residual=y[i];
+     for(let j=0;j<x.length;j++)residual-=weights[j]*x[j][i];
+     loss+=residual**2;
+   }
+   if(!winner||loss<winner.loss)winner={weights,loss};
+ }
+ if(x.length===1)tryPoint([1]);
+ for(let a=0;a<x.length;a++)for(let b=0;b<a;b++){
+   let zy=0,zz=0;
+   for(let i=0;i<y.length;i++){
+     const z=x[a][i]-x[b][i];
+     zy+=z*(y[i]-x[b][i]);zz+=z*z;
+   }
+   const w=Array(x.length).fill(0);
+   w[a]=zz===0?0:Math.min(1,Math.max(0,zy/zz));w[b]=1-w[a];
+   tryPoint(w);
+ }
+ if(x.length===3){
+   let aa=0,ab=0,bb=0,ay=0,by=0;
+   for(let i=0;i<y.length;i++){
+     const a=x[1][i]-x[0][i],b=x[2][i]-x[0][i],v=y[i]-x[0][i];
+     aa+=a*a;ab+=a*b;bb+=b*b;ay+=a*v;by+=b*v;
+   }
+   const d=aa*bb-ab*ab;
+   if(d>1e-14*aa*bb){
+     const u=(bb*ay-ab*by)/d,v=(aa*by-ab*ay)/d;
+     tryPoint([1-u-v,u,v]);
+   }
+ }
+ return winner;
+}
+function evaluate(config,points){
+ const p=validate(config),data=bins(p,points),early=data.filter(r=>r.train);
+ const fixed=[p.fast_ps];
+ if(p.slow_ns!==null)fixed.push(1000*p.slow_ns);
+ const target=early.map(r=>r.observed_mA);
+ const basis=tau=>curve(early,p,tau).map(v=>v*p.peak_mA);
+ const X=fixed.map(basis);
+ const base=project(target,X);
+ let best=base,selected=null;
+ const profile=[];
+ for(let j=0;j<p.grid;j++){
+   const tau=p.min_ps*(p.max_ps/p.min_ps)**(j/(p.grid-1));
+   const fit=project(target,[...X,basis(tau)]);
+   profile.push({tau_ps:tau,trainRMSE_mA:Math.sqrt(fit.loss/early.length),
+     extra_mA:fit.weights.at(-1)*p.peak_mA});
+   if(fit.loss<best.loss){best=fit;selected=j}
+ }
+ const metrics=[],trace=[];
+ function publish(model,sol,index){
+   const tau=index===null?null:profile[index].tau_ps;
+   const rates=tau===null?fixed:[...fixed,tau];
+   const columns=rates.map(t=>curve(data,p,t)),amplitudes=sol.weights.map(w=>p.peak_mA*w);
+   let sq=0,charge=0,observed=0;
+   for(let i=0;i<data.length;i++){
+     const r=data[i],fit=amplitudes.reduce((v,a,k)=>v+a*columns[k][i],0),diff=fit-r.observed_mA;
+     if(!r.train){sq+=diff*diff;charge+=.001*p.bin_ps*fit;observed+=.001*p.bin_ps*r.observed_mA}
+     trace.push({model,...r,fit_mA:fit,residual_mA:diff});
+   }
+   metrics.push({model,fast_mA:amplitudes[0],slow_mA:fixed.length===2?amplitudes[1]:0,
+     extra_mA:tau===null?0:amplitudes.at(-1),extra_ps:tau,
+     edge:+(index!==null&&(index===0||index===p.grid-1)),
+     trainRMSE_mA:Math.sqrt(sol.loss/early.length),testRMSE_mA:Math.sqrt(sq/(data.length-early.length)),
+     observed_pC:observed,predicted_pC:charge,residual_pC:charge-observed});
+ }
+ publish("fixed",base,null);publish("extended",best,selected);
+ return {parameters:p,metrics,trace,profile};
+}
+module.exports={validate,parse,bins,project,kernel,evaluate};
+
+},
 "tools/wang-analysis.cjs":function(module,require){
 "use strict";
 const L=require("../src/physics.js"),S=globalThis.SiFront;
@@ -8305,8 +8571,11 @@ async function main(args){
  if(workerData?.operation==="mos-emc-replica")return require("../src/replicas.js").worker(workerData.raw,parentPort);
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.18 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.19 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs contacts examples/contact39.json output/supply",
+     "node MOS-Solve.cjs decay examples/decay39.json output/decay examples/decay39.csv",
      "node MOS-Solve.cjs emc examples/teng38.json output/emc",
+     "node MOS-Solve.cjs emc examples/contact39.json output/contact",
      "node MOS-Solve.cjs emc examples/repeat38.json output/repeated",
      "node MOS-Solve.cjs emc examples/relax38.json output/hybrid",
      "node MOS-Solve.cjs emc examples/borzdov38.json output/borzdov",
@@ -8333,8 +8602,8 @@ async function main(args){
    return;
  }
  const [mode,file,out,csv]=args;
- if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array","emc"].includes(mode)||
-    (args.length!==3&&!(mode==="identify"&&args.length===4)))throw Error("Проверьте аргументы с --help");
+ if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array","emc","contacts","decay"].includes(mode)||
+    (args.length!==3&&!(["identify","decay"].includes(mode)&&args.length===4)))throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
@@ -8356,6 +8625,21 @@ async function main(args){
      tables.layers=parts.rows.map(v=>({...v,mid_nm:(v.from_nm+v.to_nm)/2}));
      tables.currents=parts.currents;
    }
+ }else if(mode==="decay"){
+   const D=require("../src/decay.js");
+   if(!csv||fs.statSync(csv).size>2097152)throw Error("Expected a time_ps,charge_pC CSV up to 2 MiB");
+   const measured=D.parse(fs.readFileSync(csv,"utf8"));
+   const result=D.evaluate(settings,measured);
+   summary={parameters:result.parameters,metrics:result.metrics,mode:"POST_PEAK_REGRESSION"};
+   tables={measured,metrics:result.metrics,windows:result.trace,profile:result.profile};
+ }else if(mode==="contacts"){
+   const {replicas,continuation,...raw}=settings;
+   const cfg=require("../src/emc.js").settings(raw);
+   if(replicas!==undefined)require("../src/replicas.js").plan(settings);
+   if(continuation!==undefined)require("../src/relax.js").settings(continuation,cfg);
+   const probe=require("../src/contacts.js").inspect(cfg);
+   summary={...probe.summary,parameters:cfg,mode:"CONTACT_SUPPLY_ONLY"};
+   tables={metrics:[probe.summary],contacts:probe.rows,implant:probe.profile};
  }else if(mode==="emc"){
    const calculate=Object.hasOwn(settings,"replicas")?require("../src/replicas.js").repeat:
       Object.hasOwn(settings,"continuation")?require("../src/relax.js").run:require("../src/emc.js").simulate;
@@ -8367,6 +8651,12 @@ async function main(args){
    const {flags,...scalars}=run.summary;
    summary={...run.summary,parameters:run.config,background:run.background,blocks:run.blocks};
    tables={metrics:[scalars]};
+   if(run.config.emc.contactDonors_cm3||run.config.emc.reservoir==="fd"||run.config.emc.detail==="mechanisms"){
+     const probe=require("../src/contacts.js").inspect(run.config);
+     summary.contacts=probe.summary;
+     tables.contacts=probe.rows;
+     tables.implant=probe.profile;
+   }
    if(run.members){
      tables.replicas=run.members;
      summary.replicaPlan=run.parameters;

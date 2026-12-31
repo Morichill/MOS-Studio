@@ -165,14 +165,14 @@ assert.ok(Math.abs(Math.max(...aperture.map(a=>+a.dID_mA))-pulse.increment_mA)<1
 assert.ok(Math.abs(+aperture.at(-1).QD_fC-pulse.QD_fC)<1e-8);
 const holes=exported("mos-channel").filter(a=>Math.abs(+a.x_nm)<25).reduce((s,a)=>s+(+a.peakDp_cm3)*a.dx_nm*a.dz_nm*1e-18,0);
 assert.ok(Math.abs(holes-read("channel37").find(r=>r.time===2&&r.name==="bz532v50_base").holes)<1e-7);
-function emcScreen(key,rows,column){
+function emcScreen(key,rows,...columns){
  const name="emc-"+key;
  assert.ok(fs.statSync(path.join(process.argv[2],name+".png")).size>25000,name);
  const actual=exported(name);
  assert.equal(actual.length,rows.length,name);
- for(let i=0;i<rows.length;i++){
+ for(let i=0;i<rows.length;i++)for(const column of columns){
    const y=Number(actual[i][column]);
-   assert.ok(Number.isFinite(y)&&Math.abs(y-rows[i][column])<1e-10,name+" "+column+" at "+i);
+   assert.ok(actual[i][column]!==""&&Number.isFinite(y)&&Math.abs(y-rows[i][column])<1e-10,name+" "+column+" at "+i);
  }
 }
 for(const [key,vg] of [["bias",0],["error",1]]){
@@ -196,6 +196,71 @@ emcScreen("bounds",read("bounds38").filter(r=>r.gate_V===1&&r.window_ps===30)
  .sort((a,b)=>a.drain_V-b.drain_V),"maxPercent");
 emcScreen("groups",read("convergence38").filter(r=>r.gate_V===1&&
  (r.kind.startsWith("group")||r.kind==="reference")).sort((a,b)=>a.groups-b.groups),"chargeDelta");
+const components=read("partition38"),mechanisms=read("mechanisms38");
+for(const [screen,kind,gate,drain] of [["components","direct",1,.6],["rc","loadRC",0,1]]){
+ const expected=components.filter(r=>r.kind===kind&&r.gate_V===gate&&r.drain_V===drain)
+   .map(r=>({...r,fieldAndLoad_mA:r.displacement_mA+r.external_mA}));
+ emcScreen(screen,expected,"end_ps","endRead_mA","electron_mA","hole_mA",
+           "displacement_mA","external_mA","fieldAndLoad_mA");
+}
+for(const [screen,kind,gate] of [["saturation","strong",0],["donors","nplus",1]]){
+ const base=mechanisms.filter(r=>r.kind==="direct"&&r.gate_V===gate);
+ const rows=mechanisms.filter(r=>r.kind===kind&&r.gate_V===gate)
+   .map(r=>({...r,basePeak_mA:base.find(b=>b.drain_V===r.drain_V).binMax_mA}));
+ emcScreen(screen,rows,"drain_V","energy_pJ","donors_cm3","dc_mA","basePeak_mA","binMax_mA","observed_mA");
+}
+for(const name of ["injection","contacts"])
+ emcScreen(name,mechanisms.filter(r=>r.kind==="direct"&&r.gate_V===1),
+           "drain_V","limit_mA","dc_mA","meanMargin_mA","electron_mA");
+for(const [screen,method,gate] of [["step","split",1],["explicit","explicit",0]]){
+ const rows=read("steps38").filter(r=>r.integrator===method&&r.gate_V===gate&&r.previous_fs!=null)
+   .sort((a,b)=>a.dt_fs-b.dt_fs)
+   .map(r=>({...r,peakBound_pct:Math.abs(r.peakDelta)+r.peakHalfDelta,
+     chargeBound_pct:Math.abs(r.chargeDelta)+r.chargeHalfDelta,threshold_pct:5}));
+ emcScreen(screen,rows,"dt_fs","previous_fs","peakBound_pct","chargeBound_pct","maxPct","threshold_pct");
+}
+for(const wavelength of [532,650]){
+ const rows=read("weak38").filter(r=>r.lambda_nm===wavelength)
+   .map(r=>({...r,fixedLow:r.fixedMean-r.fixedHalf,fixedHigh:r.fixedMean+r.fixedHalf}));
+ emcScreen("weak"+wavelength,rows,"drain_V","observed","emc","fixedMean","fixedHalf","fixedLow","fixedHigh");
+}
+const peakTiming=read("uncertainty39",24);
+for(const [screen,gate] of [["timing",.4],["fixed",0],["times",1]]){
+ const expected=peakTiming.filter(r=>r.gate_V===gate).sort((a,b)=>a.drain_V-b.drain_V)
+  .map(r=>({...r,peakShift_uA:1000*(r.peakMean_mA-r.raw_mA),heldShift_uA:1000*(r.loo_mA-r.raw_mA)}));
+ emcScreen(screen,expected,"gate_V","drain_V","raw_ps","looMin_ps","looMax_ps","raw_mA","fixed_mA",
+           "peakShift_uA","heldShift_uA");
+}
+for(const [screen,gate] of [["window",1],["single",0]]){
+ const rows=read("window39",72).filter(r=>r.gate_V===gate&&r.drain_V===.6).sort((a,b)=>a.window_ps-b.window_ps);
+ assert.deepEqual(rows.map(r=>r.window_ps),[10,20,30]);
+ assert.ok(rows.every(r=>gate?r.lower_fC<r.upper_fC:r.lower_fC===r.upper_fC));
+ emcScreen(screen,rows,"gate_V","drain_V","window_ps","lower_fC","upper_fC","maxMean_fC","bestSeed_fC","below");
+}
+const profiles=read("contacts39",18);
+for(const [screen,gate,metric] of [["profile",1,"peak_mA"],["profileDark",1,"dc_mA"],["profileCharge",0,"read_fC"]]){
+ const group=profiles.filter(r=>r.gate_V===gate);
+ const rows=group.filter(r=>r.kind==="direct").map(base=>{
+   const row={...base};
+   for(const r of group.filter(t=>t.drain_V===base.drain_V))row[r.kind+"_"+metric]=r[metric];
+   return row;
+ });
+ emcScreen(screen,rows,"drain_V","observed_mA","direct_"+metric,"tip_"+metric,"nplus_"+metric);
+}
+for(const [screen,gate] of [["shape",1],["margin",0]]){
+ const rows=read("shape39",120).filter(r=>r.kind==="mean"&&r.gate_V===gate)
+   .sort((a,b)=>a.drain_V-b.drain_V)
+   .map(r=>({...r,ratioCap:r.ratioLower+r.maxMargin_fC/(r.h_ps*r.peak_mA),zero:0}));
+ emcScreen(screen,rows,"drain_V","ratioAtPeak","ratioLower","ratioCap","maxMargin_fC","zero");
+}
+for(const [screen,gate,start] of [["forecast",1,500],["forecastAll",0,100],["residual",1,500]]){
+ const rows=read("decaySeries39",396).filter(r=>r.gate_V===gate&&r.from_ps>=start);
+ const expected=rows.filter(r=>r.model==="fixed").map(r=>{
+   const extra=rows.find(t=>t.from_ps===r.from_ps&&t.model==="extended");
+   return {...r,time_ns:.0005*(r.from_ps+r.to_ps),extended_mA:extra.fit_mA,extraError_mA:extra.residual_mA};
+ });
+ emcScreen(screen,expected,"time_ns","observed_mA","fit_mA","extended_mA","residual_mA","extraError_mA","train");
+}
 const fieldView=exported("emc-live/fields").filter(r=>+r.group===0);
 for(const [key,column] of [["potential","delta_V"],["energy","excess_J_cm3"],["current","deltaJx_A_cm2"],
   ["n","n_cm3"],["p","p_cm3"]])emcScreen(key,fieldView,column);
@@ -209,6 +274,16 @@ require("../src/replicas.js").plan(inputEMC);
 assert.deepEqual(exported("emc-batch"),exported("emc-settings"));
 assert.equal(restored.emc.integrator,"split");
 assert.equal(restored.emc.fieldMode,"coupled");
+assert.equal(restored.emc.reservoir,"mb");
+assert.equal(restored.emc.contact_nm,25);
+assert.equal(restored.emc.contactDonors_cm3,0);
+const contact=JSON.parse(fs.readFileSync(path.join(process.argv[2],"emc-contact.json"),"utf8"));
+const restoredContact=require("../src/replicas.js").plan(contact);
+assert.equal(restoredContact.count,4);
+assert.equal(contact.emc.reservoir,"fd");
+assert.equal(contact.emc.contact_nm,27.5);
+assert.equal(contact.emc.contactDonors_cm3,9e18);
+assert.equal(contact.device.donors_cm3,3e18);
 assert.equal(restored.light.energy_pJ,121);
 emcScreen("settings",read("long38").filter(r=>r.time_ps>=0&&r.geom==="base"&&r.gate_V===1&&r.lab_mA!=null),"model_mA");
 for(const [key,column] of [["live","read_mA"],["integral","source_fC"],["excess","deltaN"]]){

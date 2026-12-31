@@ -19,8 +19,11 @@ async function main(args){
  if(workerData?.operation==="mos-emc-replica")return require("../src/replicas.js").worker(workerData.raw,parentPort);
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.18 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.19 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs contacts examples/contact39.json output/supply",
+     "node MOS-Solve.cjs decay examples/decay39.json output/decay examples/decay39.csv",
      "node MOS-Solve.cjs emc examples/teng38.json output/emc",
+     "node MOS-Solve.cjs emc examples/contact39.json output/contact",
      "node MOS-Solve.cjs emc examples/repeat38.json output/repeated",
      "node MOS-Solve.cjs emc examples/relax38.json output/hybrid",
      "node MOS-Solve.cjs emc examples/borzdov38.json output/borzdov",
@@ -47,8 +50,8 @@ async function main(args){
    return;
  }
  const [mode,file,out,csv]=args;
- if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array","emc"].includes(mode)||
-    (args.length!==3&&!(mode==="identify"&&args.length===4)))throw Error("Проверьте аргументы с --help");
+ if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array","emc","contacts","decay"].includes(mode)||
+    (args.length!==3&&!(["identify","decay"].includes(mode)&&args.length===4)))throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
@@ -70,6 +73,21 @@ async function main(args){
      tables.layers=parts.rows.map(v=>({...v,mid_nm:(v.from_nm+v.to_nm)/2}));
      tables.currents=parts.currents;
    }
+ }else if(mode==="decay"){
+   const D=require("../src/decay.js");
+   if(!csv||fs.statSync(csv).size>2097152)throw Error("Expected a time_ps,charge_pC CSV up to 2 MiB");
+   const measured=D.parse(fs.readFileSync(csv,"utf8"));
+   const result=D.evaluate(settings,measured);
+   summary={parameters:result.parameters,metrics:result.metrics,mode:"POST_PEAK_REGRESSION"};
+   tables={measured,metrics:result.metrics,windows:result.trace,profile:result.profile};
+ }else if(mode==="contacts"){
+   const {replicas,continuation,...raw}=settings;
+   const cfg=require("../src/emc.js").settings(raw);
+   if(replicas!==undefined)require("../src/replicas.js").plan(settings);
+   if(continuation!==undefined)require("../src/relax.js").settings(continuation,cfg);
+   const probe=require("../src/contacts.js").inspect(cfg);
+   summary={...probe.summary,parameters:cfg,mode:"CONTACT_SUPPLY_ONLY"};
+   tables={metrics:[probe.summary],contacts:probe.rows,implant:probe.profile};
  }else if(mode==="emc"){
    const calculate=Object.hasOwn(settings,"replicas")?require("../src/replicas.js").repeat:
       Object.hasOwn(settings,"continuation")?require("../src/relax.js").run:require("../src/emc.js").simulate;
@@ -81,6 +99,12 @@ async function main(args){
    const {flags,...scalars}=run.summary;
    summary={...run.summary,parameters:run.config,background:run.background,blocks:run.blocks};
    tables={metrics:[scalars]};
+   if(run.config.emc.contactDonors_cm3||run.config.emc.reservoir==="fd"||run.config.emc.detail==="mechanisms"){
+     const probe=require("../src/contacts.js").inspect(run.config);
+     summary.contacts=probe.summary;
+     tables.contacts=probe.rows;
+     tables.implant=probe.profile;
+   }
    if(run.members){
      tables.replicas=run.members;
      summary.replicaPlan=run.parameters;

@@ -3,7 +3,7 @@ const A=require("node:assert/strict");
 const read=require("./study-table.cjs");
 const {load}=require("./study38.cjs"),{sample,observation}=require("../src/scope.js");
 const {csv}=require("../src/experiment.js"),path=require("node:path"),fs=require("node:fs");
-function save(name,rows){
+function save(name,rows,revision=38){
  if(!rows.length)throw Error("Empty "+name);
  const head=Object.keys(rows[0]);
  for(const r of rows){
@@ -13,7 +13,7 @@ function save(name,rows){
        typeof v==="string"&&/[\n,]/.test(v))throw Error("Invalid cell in "+name+": "+v);
    }
  }
- fs.writeFileSync(path.resolve(__dirname,"../data/"+name+"38.csv"),csv(rows)+"\n");
+ fs.writeFileSync(path.resolve(__dirname,"../data/"+name+revision+".csv"),csv(rows)+"\n");
 }
 function get(key){
  const item=load(key);

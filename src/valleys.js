@@ -84,7 +84,7 @@ function reservoir(T,hole){
    normalization+=Math.sqrt(x*(1+eta*x))*(1+2*eta*x)*Math.exp(-x)*step;
    energyCdf[i]=normalization;
  }
- // Analytic Fermi-Boltzmann integral for parabolic bands.
+ // Analytic Maxwell-Boltzmann integral for parabolic bands.
  if(!alpha)normalization=Math.sqrt(Math.PI)/2;
  const factor=Math.sqrt(theta)*(1+2*alpha*theta)/(4*normalization);
  let total=0,sum=0;
@@ -94,6 +94,50 @@ function reservoir(T,hole){
    population[i-start]=total;flux[i-start]=sum;
  }
  return {start,population,flux,theta,alpha,energyCdf,step,speed:factor*sum/total};
+}
+// Boundary distribution at fixed density (units of 10^18 cm^-3).
+// Integrate over u=sqrt(E/kT) to remove the DOS singular derivative.
+// Each band has two spins; degeneracy over valleys is explicit. Only
+// incoming particles are drawn from this law. The silicon interior
+// still uses the classical collision operator and potential reference.
+function fermiReservoir(T,hole,density){
+ if(!(T>0&&Number.isFinite(T)&&density>0&&Number.isFinite(density)))
+   throw Error("Invalid Fermi reservoir");
+ const bath=reservoir(T,hole),{theta,alpha,population,flux}=bath;
+ const N=1024,du=Math.sqrt(48)/N;
+ const populationCdf=vec(N),fluxCdf=vec(N),w=vec(N),j=vec(N),ex=vec(N);
+ const masses=population.at(-1);
+ const scale=masses*1e-24*(2*m0*q*theta/(hbar*hbar))**1.5/(2*Math.PI**2);
+ let dilute=0;
+ for(let i=0;i<N;i++){
+   const u=(i+.5)*du,x=u*u,g=x*(1+alpha*theta*x);
+   ex[i]=Math.exp(x);
+   w[i]=2*du*u*Math.sqrt(g)*(1+2*alpha*theta*x);
+   j[i]=2*du*u*g;
+   dilute+=w[i]/ex[i];
+ }
+ function integral(eta,record){
+   const factor=Math.exp(-eta);
+   let a=0,b=0;
+   for(let i=0;i<N;i++){
+     const f=1/(1+factor*ex[i]);
+     a+=w[i]*f;
+     if(record){
+       b+=j[i]*f;
+       populationCdf[i]=a;fluxCdf[i]=b;
+     }
+   }
+   return scale*a;
+ }
+ let lo=Math.log(density/(scale*dilute))-1,hi=16;
+ if(lo>=hi||integral(hi,false)<density)throw Error("Fermi density outside quadrature range");
+ for(let k=0;k<52;k++){
+   const mid=.5*(lo+hi);
+   if(integral(mid,false)<density)lo=mid;else hi=mid;
+ }
+ const eta=.5*(lo+hi),resolved=integral(eta,true);
+ const speed=.25*Math.sqrt(theta)*flux.at(-1)/masses*fluxCdf.at(-1)/populationCdf.at(-1);
+ return {...bath,eta,resolved,speed,energyCdf:populationCdf,fluxCdf,du};
 }
 function pick(cdf,u){
  let lo=0,hi=cdf.length-1;
@@ -107,7 +151,12 @@ function pick(cdf,u){
 function thermal(r,rand,side=0){
  const band=r.start+pick(side?r.flux:r.population,rand());
  let e;
- if(!side){
+ if(r.fluxCdf){
+   const cdf=side?r.fluxCdf:r.energyCdf;
+   const u=rand(),i=pick(cdf,u),prev=i?cdf[i-1]:0;
+   const root=r.du*(i+(u*cdf.at(-1)-prev)/(cdf[i]-prev));
+   e=r.theta*root*root;
+ }else if(!side){
    const u=rand(),i=pick(r.energyCdf,u),prev=i?r.energyCdf[i-1]:0;
    e=r.theta*r.step*(i+(u*r.energyCdf.at(-1)-prev)/(r.energyCdf[i]-prev));
  }else{
@@ -123,4 +172,4 @@ function otherValley(id,u){
  // One of four valleys in the two different longitudinal directions.
  return ((id&~1)+2+Math.floor(4*u))%6;
 }
-module.exports={bands,gamma,energy,dos,mechanisms,impurity,makeTables,thermal,reservoir,pick,otherValley};
+module.exports={bands,gamma,energy,dos,mechanisms,impurity,makeTables,thermal,reservoir,fermiReservoir,pick,otherValley};

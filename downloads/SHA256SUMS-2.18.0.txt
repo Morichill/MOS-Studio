@@ -1,0 +1,2 @@
+9ccde066428e4a0707db9086e6bfa71fcbffeeda2950689015e9024f32fa518b  MOS-Studio-2.18.0.msi
+dcf9c70dab95c97dc7aa5dcf5914478db543f9fb21013a7e2b30034df2b9c17e  MOS-Studio-2.18.0-win.zip

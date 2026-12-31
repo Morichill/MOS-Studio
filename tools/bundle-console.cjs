@@ -7,7 +7,7 @@ const files=["constants","physics","mos","wave","front","kinetic","causal","pref
   "device","localization","experiment","march","return-wave","incubation","screening","bands",
   "junction","drift","illumination","transient","aging","mosheat","mos2d","setfit","shot","ensemble",
   "complementary","focus","objective","layers","identify","multigate","intraband",
-  "pic","inject","valleys","coulomb","flight","emc","relax","scope","replicas"].map(f=>"src/"+f+".js");
+  "pic","inject","valleys","coulomb","flight","emc","relax","scope","replicas","contacts","decay"].map(f=>"src/"+f+".js");
 files.push("tools/wang-analysis.cjs","tools/memory33.cjs","tools/console.cjs");
 const read=require("./study-table.cjs");
 const tables=Object.fromEntries(["overlap33-joint","overlap33-joint-700"].map(k=>[k,
