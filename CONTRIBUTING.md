@@ -1,5 +1,51 @@
 # Разработка и проверка MOS Studio
 
+## Ансамблевый метод Монте-Карло 2.18
+
+Команды выполняются из корня проекта в PowerShell. Достаточно Node.js 22+ для сборки численного ядра и проверки данных. Вариант без установки пакетов npm и без браузера
+
+```powershell
+node tools/build.cjs
+node tools/bundle-console.cjs
+node --test tests/*.test.cjs
+node MOS-Solve.cjs emc examples/smoke38.json .build/check38
+powershell.exe -NoProfile -File desktop/build.ps1
+powershell.exe -NoProfile -File tests/native.ps1 -ReportDir .build/native38
+```
+
+Для короткой проверки используйте `npm run test:emc`. Тесты сверяют кинематику, интерфейсы, статистику, сохранение, передачу в ДД, последовательные и параллельные повторы. Проверка [таблиц](tests/results38.test.cjs) выполняется без пересчёта многодневной серии.
+
+### Воспроизведение исследования
+
+```powershell
+$env:MOS_JOBS = "4"
+node tools/study38.cjs
+node tools/collect38.cjs
+node tools/body38.cjs
+node tools/free38.cjs
+node tools/diagnose38.cjs
+node tools/maps38.cjs
+node --test tests/results38.test.cjs
+```
+
+Полный набор из 532 реализаций определён в [cases38.cjs](tools/cases38.cjs). Одновременно работают от 1 до 8 потоков. Для первого прогона укажите `node tools/study38.cjs pilot`. При прерывании повторите ту же команду, завершённые задания будут прочитаны из `.build/emc38`. После изменения физического ядра начните с отдельного чистого каталога сборки. Карты восстанавливаются независимым прогоном четырёх вариантов с проверкой исходных токов, сводки и статистики столкновений. Для проверки одного расчёта предусмотрена команда `node tools/replay38.cjs a_mobile_rf0d6_s0`.
+
+Отдельный план из 156 дополнительных реализаций запускается через `node tools/study38.cjs extended` после основной серии. Для него предусмотрена отдельная обработка `node tools/collect38.cjs refine precision density extension`. Для восьми повторов слабого сигнала доступны команды `node tools/study38.cjs weakExtra` и `node tools/collect38.cjs weakExtra`. Эти результаты не входят в опубликованные оценки.
+
+### Отчёт и дистрибутив
+
+Для подготовки PDF нужны Python, ReportLab, pypdf и шрифты Segoe UI. Сборка использует первые 287 страниц сводного отчёта. См. [протокол проверки](tools/verify-report38.py).
+
+```powershell
+python -X utf8 tools/report38.py --merge
+python -X utf8 tools/brief38.py
+python -X utf8 tools/verify-report38.py
+powershell.exe -NoProfile -File installer/build.ps1
+powershell.exe -NoProfile -File tests/installer.ps1
+```
+
+В Windows для локальной сборки без загрузки WiX передайте `-WixDir` с путём к WiX 3.14. Проверку удаления выполняйте в чистом профиле Windows. Сценарий защищает имеющуюся установку, сравнивает содержимое пакетов и кривые контрольного расчёта, проверяет ярлыки и удаляет тестовую копию.
+
 ## Расчёты и тесты версии 2.17
 
 Основной численный код на JavaScript использует Float64 и модули Node.js 22+. Установка зависимостей браузера для этих команд не требуется. Запускать из корня репозитория.

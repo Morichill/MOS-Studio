@@ -15,7 +15,7 @@ namespace MosStudio {
 sealed partial class MosLab {
     bool pendingFit;
     readonly Button fitButton=new Button();
-    static string NewFolder(){
+    internal static string NewFolder(){
         var name=DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8);
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MOS Studio","Experiments",name);
     }

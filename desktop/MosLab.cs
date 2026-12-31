@@ -217,13 +217,15 @@ sealed partial class MosLab : Form {
         return options;
     }
     public MosLab(){
-        Text="MOS Studio 2.17    /    Лазерный отклик МОП";
+        Text="MOS Studio 2.18    /    Лазерный отклик МОП";
         StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.None;
         BackColor=MosPlot.Paper;ForeColor=Ink;Font=Regular;ClientSize=new Size(1192,748);
         MinimumSize=Size;
         var top=new Panel{Height=63,BackColor=Ink,Dock=DockStyle.Top};Controls.Add(top);
         LabelAt(top,"MOS Studio",22,6,170,49,Title,Color.White);
-        LabelAt(top,"МОП     /     2D",192,10,165,43,Regular,Color.FromArgb(167,217,211));
+        ActionAt(top,new Button(),"Монте-Карло",192,14,174,Teal,delegate{
+            using(var emc=new EmcLab()){emc.ShowDialog(this);}
+        });
         ActionAt(top,fitButton,"Подбор по ВАХ",378,14,174,Teal,FitData).Anchor=AnchorStyles.Top|AnchorStyles.Right;
         ActionAt(top,openInput,"Открыть JSON",564,14,156,Slate,LoadInput).Anchor=AnchorStyles.Top|AnchorStyles.Right;
         ActionAt(top,new Button(),"Сброс",732,14,106,Slate,delegate{if(job==null)Reference(true);}).Anchor=AnchorStyles.Top|AnchorStyles.Right;
@@ -379,7 +381,7 @@ sealed partial class MosLab : Form {
         plot.Top=measured?124:211;plot.Height=ClientSize.Height-109-plot.Top;
         plot.Invalidate();
     }
-    static string Csv(List<Row> rows){
+    internal static string Csv(List<Row> rows){
         var keys=rows.First().Keys.Where(k=>k!="name").ToArray();
         var text=new StringBuilder();text.AppendLine(String.Join(",",keys));
         foreach(var r in rows)text.AppendLine(String.Join(",",keys.Select(k=>r[k])));
@@ -403,7 +405,7 @@ sealed partial class MosLab : Form {
         try{if(Directory.Exists(lastResult))Process.Start(new ProcessStartInfo(lastResult){UseShellExecute=true});}
         catch(Exception err){Notify(err);}
     }
-    static string Node(){
+    internal static string Node(){
         foreach(string value in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')){
             string dir=value.Trim().Trim('"');
             if(dir.Length<3||dir[1]!=':'||dir[2]!='\\')continue;

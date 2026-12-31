@@ -21,6 +21,7 @@ sealed class MosPlot : Control {
     public string[] Keys,Names;
     public string XName,Axis,Units;
     public bool Time,Map,Signed;
+    public bool Observations;
     public double Mult=1;
     public int Kind;
     public string Message;
@@ -115,10 +116,10 @@ sealed class MosPlot : Control {
             }
             var axis=new List<double>();
             if(Time){
-                axis.Add(0);
+                if(a<=0&&b>=0)axis.Add(0);
                 for(double u=1;u<1e8;u*=10){
-                    if(Clock(u)<=b+1e-10)axis.Add(u);
-                    if(Clock(-u)>=a-1e-10)axis.Insert(0,-u);
+                    if(Clock(u)>=a-1e-10&&Clock(u)<=b+1e-10)axis.Add(u);
+                    if(Clock(-u)>=a-1e-10&&Clock(-u)<=b+1e-10)axis.Insert(0,-u);
                 }
                 if(axis.Count>10)axis=axis.Where((v,k)=>k%2==0||v==0).ToList();
             }
@@ -152,10 +153,15 @@ sealed class MosPlot : Control {
             using(var pen=new Pen(colors[i],i==0?2.5f:2)){
                 pen.LineJoin=LineJoin.Round;
                 if(i==1&&Keys.Length<=2)pen.DashPattern=new float[]{4,2};
-                g.DrawLines(pen,pts);
+                if(!Observations||i!=0)g.DrawLines(pen,pts);
                 int x=area.Left+dx*i;
                 g.DrawLine(pen,x,22,x+20,22);TextAt(g,Names[i],Ink,x+26,10,dx-26,ContentAlignment.MiddleLeft,true);
-                if(pts.Length<60)foreach(var point in pts)g.DrawEllipse(pen,point.X-2,point.Y-2,4,4);
+                if(Observations&&i==0){
+                    using(var dot=new SolidBrush(colors[0])){
+                        foreach(var p in pts)g.FillEllipse(dot,p.X-4,p.Y-4,8,8);
+                        g.FillEllipse(dot,x+6,18,8,8);
+                    }
+                }else if(pts.Length<60)foreach(var point in pts)g.DrawEllipse(pen,point.X-2,point.Y-2,4,4);
             }
         }
         TextAt(g,XName,Slate,area.Left,area.Bottom+26,area.Width,ContentAlignment.MiddleCenter);

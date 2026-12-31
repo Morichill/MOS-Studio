@@ -3,16 +3,27 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$pkg = Join-Path $root 'downloads\MOS-Studio-2.17.0.msi'
+$pkg = Join-Path $root 'downloads\MOS-Studio-2.18.0.msi'
 $sum = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt') -Raw).Split(' ')[0]
 if ((Get-FileHash $pkg).Hash -ne $sum) { throw 'MSI digest mismatch' }
-$zip = Join-Path $root 'downloads\MOS-Studio-2.17.0-win.zip'
+$zip = Join-Path $root 'downloads\MOS-Studio-2.18.0-win.zip'
 $zipHash = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt'))[1].Split(' ')[0]
 if ((Get-FileHash $zip).Hash -ne $zipHash) { throw 'ZIP digest mismatch' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+$probe = Join-Path $root ('.build\payload-' + [Guid]::NewGuid())
+$unpacked = Join-Path $probe 'portable'
+New-Item -ItemType Directory -Force -Path $unpacked | Out-Null
+function Test-EmcPayload([string]$Solver, [string]$Example, [string]$Target) {
+    node $Solver emc $Example $Target | Out-Null
+    if ($LASTEXITCODE -ne 0) {throw 'Could not run packaged particle solver'}
+    $result = Get-Content -Raw -Encoding UTF8 (Join-Path $Target 'summary.json') | ConvertFrom-Json
+    if ($result.pairs -lt 120000 -or $result.pairs -gt 122000 -or $result.kcl_mA -gt 1e-7 -or
+        $result.errorParticles -gt 1e-5 -or $result.peak_mA -le 0) { throw 'Packaged EMC violates reference checks' }
+    Write-Output "EMC smoke test passed in $Target"
+}
 $portable = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
-    foreach ($path in 'MOS-Studio.exe','MOS-Solve.cjs','docs/Wang-2.16.pdf','data/march33.csv','examples/field33.json','data/exposure34.csv','data/wang34-observations.csv','examples/train34.json','docs/figures/v34/train.png','docs/figures/v36/bands.png','docs/figures/v37/current.png','docs/MOS-2.17.pdf','data/controls37.csv','examples/teng37.json','examples/borzdov37.json','data/wafer37.csv','data/match37.csv','data/runs36.csv','examples/bands36.json','docs/figures/v35/camera.png','data/dense35.csv','examples/plasma35.json') {
+    foreach ($path in 'MOS-Studio.exe','MOS-Solve.cjs','docs/EMC-2.18.pdf','docs/Brief-2.18.pdf','docs/EMC-2.18.md','docs/figures/v38/bias.png','examples/teng38.json','data/cases38.csv','docs/Wang-2.16.pdf','data/march33.csv','examples/field33.json','data/exposure34.csv','data/wang34-observations.csv','examples/train34.json','docs/figures/v34/train.png','docs/figures/v36/bands.png','docs/figures/v37/current.png','docs/MOS-2.17.pdf','data/controls37.csv','examples/teng37.json','examples/borzdov37.json','data/wafer37.csv','data/match37.csv','data/runs36.csv','examples/bands36.json','docs/figures/v35/camera.png','data/dense35.csv','examples/plasma35.json') {
         if (!$portable.GetEntry($path)) { throw "Missing $path in portable ZIP" }
     }
     foreach ($entry in $portable.Entries) {
@@ -23,9 +34,14 @@ try {
         if ($actual -ne (Get-FileHash -LiteralPath (Join-Path $root $rel)).Hash) { throw "ZIP mismatch: $rel" }
     }
     Write-Output "Verified $($portable.Entries.Count) files in portable ZIP."
+    foreach ($entryName in 'MOS-Solve.cjs','examples/smoke38.json') {
+        $file = Join-Path $unpacked ([IO.Path]::GetFileName($entryName))
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($portable.GetEntry($entryName),$file)
+    }
 } finally {
     $portable.Dispose()
 }
+Test-EmcPayload (Join-Path $unpacked 'MOS-Solve.cjs') (Join-Path $unpacked 'smoke38.json') (Join-Path $unpacked 'output')
 $dir = Join-Path $env:LOCALAPPDATA 'MOS Studio'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'MOS Studio'
 $key = 'HKCU:\Software\Morichill\MOS Studio'
@@ -40,13 +56,15 @@ function Invoke-StudioMsi([string]$Action) {
 New-Item -ItemType Directory -Force -Path (Join-Path $root '.build') | Out-Null
 Invoke-StudioMsi 'i'
 try {
-    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.17.0') { throw 'Wrong version' }
+    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.18.0') { throw 'Wrong version' }
     $shell = New-Object -ComObject WScript.Shell
-    $links = @{'MOS Studio'='MOS-Studio.exe';'MOS Studio - MOS 2D'='MOS-Studio.exe';'MOS Studio - MOS'='docs\MOS-2.17.pdf';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf';'MOS Studio - Wang'='docs\Wang-2.16.pdf'}
+    $links = @{'MOS Studio - EMC'='MOS-Studio.exe';'MOS Studio - EMC Report'='docs\EMC-2.18.pdf';'MOS Studio'='MOS-Studio.exe';'MOS Studio - MOS 2D'='MOS-Studio.exe';'MOS Studio - MOS'='docs\MOS-2.17.pdf';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf';'MOS Studio - Wang'='docs\Wang-2.16.pdf'}
     foreach ($entry in $links.GetEnumerator()) {
         $path = Join-Path $menu ($entry.Key+'.lnk')
         if (!(Test-Path -LiteralPath $path) -or $shell.CreateShortcut($path).TargetPath -ne (Join-Path $dir $entry.Value)) { throw "Bad shortcut: $path" }
     }
+    $emcLink = $shell.CreateShortcut((Join-Path $menu 'MOS Studio - EMC.lnk'))
+    if ($emcLink.Arguments -ne '--emc' -or $emcLink.WorkingDirectory.TrimEnd('\') -ne $dir) { throw 'Incorrect EMC shortcut' }
     $mosLink = $shell.CreateShortcut((Join-Path $menu 'MOS Studio - MOS 2D.lnk'))
     if ($mosLink.Arguments -ne '--mos' -or $mosLink.WorkingDirectory.TrimEnd('\') -ne $dir) {
         throw 'MOS 2D shortcut launches the wrong view or has the wrong working directory'
@@ -54,6 +72,7 @@ try {
     $payload = @(Get-ChildItem -LiteralPath $dir -File -Recurse)
     if ($payload.Count -lt 30) { throw 'Incomplete installation' }
     $required = @('examples\wangPupil.json','examples\wangFull.json','data\full-base.csv','data\full-window.csv','data\full-mesh.csv','data\full-weak.csv','data\full-deep-weak.csv','data\full-adaptive.csv','data\radial30-strong.csv','data\radial30-delay.csv','data\radial30-weak.csv','data\radial30-linear.csv','data\radial30-phase.csv','data\radial30-entrance.csv','data\radial30-reference.csv','data\pupil31-linear.csv','data\pupil31-weak.csv','data\pupil31-positive.csv','data\pupil31-corrected.csv','data\pupil31-pupil.csv','data\pupil31-delay.csv','data\pupil31-delay-fine.csv','data\radiation32.csv','data\track32-front.csv','data\track32-rear.csv','data\ramo32-front.csv','data\ramo32-rear.csv','data\photo32.csv','data\tct32.csv','data\scan32.csv','data\oxide32.csv','data\emission32.csv','data\slab32.csv','data\photon32.csv','data\linear32.csv','data\strong32.csv','data\strong32-status.json','data\full-controls.csv','data\full-reference.csv','examples\wangSurface.json','data\surface-base.csv','data\surface-window.csv','data\surface-mesh.csv','data\surface-weak.csv','data\surface-dose.csv','data\surface-reference.csv','data\causal-base.csv','data\causal-fine.csv','data\causal-control.csv','data\causal-weak.csv','data\causal-moderate.csv','examples\wangCausal.json','data\wang-grid.csv','data\wang-fine-grid.csv','data\wang-weak-grid.csv','examples\wangConverge.json','examples\mosPair.json','examples\wangPair.json','data\rev23.json','examples\fastFreeze.json','examples\wangMotion.json','examples\wangFront.json','examples\meltCycle.json','data\rev24.json','data\rev25.json')
+    $required += @('docs\EMC-2.18.pdf','docs\Brief-2.18.pdf','docs\EMC-2.18.md','examples\smoke38.json','examples\relax38.json','examples\teng38.json','examples\borzdov38.json','data\teng38.csv','data\steps38.csv','data\cases38.csv','data\mechanisms38.csv')
     foreach ($manifest in @('data\rev23.json','data\rev24.json','data\rev25.json')) {
         $series = Get-Content -Raw -Encoding UTF8 (Join-Path $root $manifest) | ConvertFrom-Json
         foreach ($name in $series.PSObject.Properties.Name) { $required += "data\$name.csv" }
@@ -67,6 +86,15 @@ try {
         if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw "Mismatch: $original" }
     }
     Write-Output "Verified $($payload.Count) files and $($links.Count) Start menu shortcuts."
+    $live = Join-Path $probe 'emc-live'
+    Test-EmcPayload (Join-Path $dir 'MOS-Solve.cjs') (Join-Path $dir 'examples\smoke38.json') $live
+    & (Join-Path $dir 'MOS-Studio.exe') --verify-emc $probe | Out-Null
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $probe 'emc-spectrum.png'))) {
+        throw 'Installed Monte Carlo lab failed to display the smoke test'
+    }
+    if ((Get-FileHash (Join-Path $unpacked 'output\trace.csv')).Hash -ne (Get-FileHash (Join-Path $live 'trace.csv')).Hash) {
+        throw 'MSI and portable builds produced different traces'
+    }
 } finally {
     Invoke-StudioMsi 'x'
 }

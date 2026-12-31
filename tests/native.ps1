@@ -11,6 +11,12 @@ Set-Content -LiteralPath $inputFile -Encoding ascii -Value '{"end":310,"nt":6,"t
 node (Join-Path $root 'MOS-Solve.cjs') field $inputFile $sample | Out-Null
 if ($LASTEXITCODE -ne 0) {throw 'Failed to generate custom field'}
 Copy-Item -LiteralPath (Join-Path $sample "view.csv") -Destination $ReportDir -Force
+$emcSample=Join-Path $sample 'emc'
+node (Join-Path $root 'MOS-Solve.cjs') emc (Join-Path $root 'examples/smoke38.json') $emcSample | Out-Null
+if ($LASTEXITCODE -ne 0) {throw 'Failed to generate live Monte Carlo trace'}
+$live=Join-Path $ReportDir 'emc-live'
+New-Item -ItemType Directory -Force -Path $live | Out-Null
+Get-ChildItem -LiteralPath $emcSample -File | Copy-Item -Destination $live -Force
 $exe=Join-Path $root 'MOS-Studio.exe'
 & $exe --verify $ReportDir | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Desktop verification failed with $LASTEXITCODE" }

@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using System.Reflection;
-[assembly: AssemblyVersion("2.17.0.0")]
+[assembly: AssemblyVersion("2.18.0.0")]
 [assembly: AssemblyTitle("MOS Studio · Wang")]
 [assembly: AssemblyProduct("MOS Studio")]
 [assembly: AssemblyCompany("Morichill")]
@@ -164,14 +164,17 @@ sealed class Studio:Form {
         b.Cursor=Cursors.Hand;b.Click+=click;parent.Controls.Add(b);
     }
     public Studio(){
-        Text="MOS Studio 2.17   /   Объёмный кремний";
+        Text="MOS Studio 2.18   /   Объёмный кремний";
         Font=Regular;BackColor=Paper;ForeColor=Ink;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(1160,722);MinimumSize=new Size(Width,745);
         var header=new Panel{BackColor=Ink,Height=68,Width=1160,Dock=DockStyle.Top};
         Controls.Add(header);
         TextAt(header,"MOS Studio",24,9,175,46,Title,Color.White);
-        TextAt(header,"КРЕМНИЙ    /    1550 нм    /    NA 0,85    /    300 мкм",212,12,470,44,Regular,Color.FromArgb(170,215,212));
+        TextAt(header,"КРЕМНИЙ    /    1550 нм    /    NA 0,85",212,12,356,44,Regular,Color.FromArgb(170,215,212));
+        ActionButton(header,new Button(),"Монте-Карло",597,16,170,delegate{
+            using(var emc=new EmcLab()){emc.ShowDialog(this);}
+        });
         TextAt(header,"WANG   ·   2025",975,14,170,40,Bold,Color.White).Anchor=AnchorStyles.Top|AnchorStyles.Right;
         ActionButton(header,new Button(),"МОП  ·  2D",781,16,155,delegate{
             using(var mos=new MosLab()){mos.ShowDialog(this);}
@@ -423,6 +426,7 @@ sealed class Studio:Form {
         using(var train=new Incubation()){train.Verify(folder);}
         using(var optics=new Plasma()){optics.Verify(folder);}
         using(var mos=new MosLab()){mos.Verify(folder);}
+        using(var emc=new EmcLab()){emc.Verify(folder);}
         foreach(string value in new[]{"record","depth","memory","iv"}){
             Switch(value=="depth",value=="memory",value=="iv");
             Refresh();
@@ -455,6 +459,14 @@ sealed class Studio:Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try{
+            if(args.Length==1&&args[0]=="--emc"){
+                using(var lab=new EmcLab())Application.Run(lab);
+                return 0;
+            }
+            if(args.Length==2&&args[0]=="--verify-emc"){
+                using(var lab=new EmcLab())lab.Verify(args[1]);
+                return 0;
+            }
             if(args.Length==1&&args[0]=="--mos"){
                 using(var lab=new MosLab())Application.Run(lab);
                 return 0;

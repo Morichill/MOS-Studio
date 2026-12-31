@@ -165,4 +165,53 @@ assert.ok(Math.abs(Math.max(...aperture.map(a=>+a.dID_mA))-pulse.increment_mA)<1
 assert.ok(Math.abs(+aperture.at(-1).QD_fC-pulse.QD_fC)<1e-8);
 const holes=exported("mos-channel").filter(a=>Math.abs(+a.x_nm)<25).reduce((s,a)=>s+(+a.peakDp_cm3)*a.dx_nm*a.dz_nm*1e-18,0);
 assert.ok(Math.abs(holes-read("channel37").find(r=>r.time===2&&r.name==="bz532v50_base").holes)<1e-7);
-console.log("46 native views checked, including JSON reload, live circuit, layers, pulse pair, IV calibration and gate illumination.");
+function emcScreen(key,rows,column){
+ const name="emc-"+key;
+ assert.ok(fs.statSync(path.join(process.argv[2],name+".png")).size>25000,name);
+ const actual=exported(name);
+ assert.equal(actual.length,rows.length,name);
+ for(let i=0;i<rows.length;i++){
+   const y=Number(actual[i][column]);
+   assert.ok(Number.isFinite(y)&&Math.abs(y-rows[i][column])<1e-10,name+" "+column+" at "+i);
+ }
+}
+for(const [key,vg] of [["bias",0],["error",1]]){
+ const points=read("teng38").filter(t=>t.gate_V===vg).sort((a,b)=>a.drain_V-b.drain_V);
+ emcScreen(key,points,vg?"rawPct":"raw_mA");
+}
+const shot=read("transients38").filter(t=>!t.gate_V&&t.drain_V===.6);
+emcScreen("signal",shot,"read_mA");
+emcScreen("carriers",shot,"deltaH");
+emcScreen("compare",read("peaks38").filter(t=>t.gate_V===1),"calculated_mA");
+for(const [key,wave] of [["green",532],["red",650]]){
+ emcScreen(key,read("borzdov38").filter(t=>t.lambda_nm===wave),"emc");
+}
+emcScreen("decay",read("gate38").filter(t=>t.lambda_nm===532&&t.drain_V===.5),"fractional");
+for(const [key,vg,field] of [["charge",0,"model_pC"],["long",1,"model_mA"]]){
+ const points=read("long38").filter(r=>r.time_ps>=0&&r.geom==="base"&&r.gate_V===vg&&(!vg||r.lab_mA!=null));
+ emcScreen(key,points,field);
+}
+const emcLive=exported("emc-live/trace");
+emcScreen("bounds",read("bounds38").filter(r=>r.gate_V===1&&r.window_ps===30)
+ .sort((a,b)=>a.drain_V-b.drain_V),"maxPercent");
+emcScreen("groups",read("convergence38").filter(r=>r.gate_V===1&&
+ (r.kind.startsWith("group")||r.kind==="reference")).sort((a,b)=>a.groups-b.groups),"chargeDelta");
+const fieldView=exported("emc-live/fields").filter(r=>+r.group===0);
+for(const [key,column] of [["potential","delta_V"],["energy","excess_J_cm3"],["current","deltaJx_A_cm2"],
+  ["n","n_cm3"],["p","p_cm3"]])emcScreen(key,fieldView,column);
+emcScreen("spectrum",exported("emc-live/spectrum").filter(r=>+r.group===0),"N");
+const inputEMC=JSON.parse(fs.readFileSync(path.join(process.argv[2],"emc-input.json"),"utf8"));
+const {replicas,...one}=inputEMC;
+const restored=require("../src/emc.js").settings(one);
+assert.deepEqual(replicas,{count:4,workers:2});
+assert.equal(restored.emc.pairs,"mobile");
+require("../src/replicas.js").plan(inputEMC);
+assert.deepEqual(exported("emc-batch"),exported("emc-settings"));
+assert.equal(restored.emc.integrator,"split");
+assert.equal(restored.emc.fieldMode,"coupled");
+assert.equal(restored.light.energy_pJ,121);
+emcScreen("settings",read("long38").filter(r=>r.time_ps>=0&&r.geom==="base"&&r.gate_V===1&&r.lab_mA!=null),"model_mA");
+for(const [key,column] of [["live","read_mA"],["integral","source_fC"],["excess","deltaN"]]){
+ emcScreen(key,emcLive,column);
+}
+console.log("Passed native checks including EMC bias, carriers, pulse, contact charge and live simulation.");

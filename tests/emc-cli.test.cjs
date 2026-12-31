@@ -2,6 +2,19 @@
 const {test}=require("node:test"),A=require("node:assert/strict");
 const fs=require("node:fs"),path=require("node:path"),os=require("node:os"),cp=require("node:child_process");
 const input=require("../examples/smoke38.json");
+test("Every distributed EMC input selects a supported device, integration scheme and continuation",()=>{
+ const names=Object.keys(require("./examples38.cjs")).sort();
+ const dir=path.join(__dirname,"../examples");
+ A.deepEqual(fs.readdirSync(dir).filter(v=>v.endsWith("38.json")).sort(),names);
+ for(const name of names){
+   const cfg=require("../examples/"+name);
+   const {replicas,continuation,...raw}=cfg;
+   const options=require("../src/emc.js").settings(raw);
+   A.equal(options.device.stack,"soi");A.equal(options.device.body,"floating");
+   if(replicas)require("../src/replicas.js").plan(cfg);
+   if(continuation)require("../src/relax.js").settings(continuation,options);
+ }
+});
 test("Repeated EMC rejects incompatible plans, budgets, and allocations",()=>{
  const {plan}=require("../src/replicas.js");
  for(const replicas of [null,1,[1],{count:1},{count:2,workers:3},{count:20},{count:3,worker:2}]){
@@ -11,6 +24,9 @@ test("Repeated EMC rejects incompatible plans, budgets, and allocations",()=>{
  A.deepEqual(v.seeds,[2027,33811,87383,102251]);
  const wrap=plan({...input,emc:{...input.emc,seed:4294967295},replicas:{count:12}});
  A.equal(new Set(wrap.seeds).size,12);A.ok(wrap.seeds.every(v=>v>0&&v<=4294967295));
+ const {critical}=require("../src/replicas.js");
+ A.equal(critical[12],2.2009852);
+ A.ok(critical.slice(3).every((v,i)=>v<critical[i+2]));
 });
 test("Portable replica ensemble gives identical tables with one or two workers",t=>{
  const wd=fs.mkdtempSync(path.join(os.tmpdir(),"mos-ensemble-"));

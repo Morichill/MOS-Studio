@@ -18,7 +18,7 @@ if (!$WixDir) {
     Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
 }
 $WixDir = (Resolve-Path -LiteralPath $WixDir).Path
-$version = '2.17.0'
+$version = '2.18.0'
 & (Join-Path $root 'desktop\build.ps1')
 $msi = Join-Path $out "MOS-Studio-$version.msi"
 # Per-user component identity follows the installed relative path.
@@ -39,7 +39,7 @@ $groups = [ordered]@{
         'data\front-delay.csv','data\front-variants.csv','data\split-delay.csv','data\split-variants.csv','data\split-bounds.csv',
         'data\rev25.json','data\kin-axis.csv','data\kin-base.csv','data\kin-compare.csv','data\kin-cycle.csv','data\kin-density.csv','data\kin-probe.csv','data\kin-time.csv','data\kin-transport.csv','data\kin-variants.csv','data\wang-grid.csv','data\wang-fine-grid.csv','data\wang-weak-grid.csv','data\causal-base.csv','data\causal-fine.csv','data\causal-control.csv','data\causal-weak.csv','data\causal-moderate.csv','data\surface-base.csv','data\surface-window.csv','data\surface-mesh.csv','data\surface-weak.csv','data\surface-dose.csv','data\surface-reference.csv',
         'data\full-base.csv','data\full-window.csv','data\full-mesh.csv','data\full-weak.csv','data\full-deep-weak.csv','data\full-adaptive.csv','data\radial30-strong.csv','data\radial30-delay.csv','data\radial30-weak.csv','data\radial30-linear.csv','data\radial30-phase.csv','data\radial30-entrance.csv','data\radial30-reference.csv','data\pupil31-linear.csv','data\pupil31-weak.csv','data\pupil31-positive.csv','data\pupil31-corrected.csv','data\pupil31-pupil.csv','data\pupil31-delay.csv','data\pupil31-delay-fine.csv','data\radiation32.csv','data\track32-front.csv','data\track32-rear.csv','data\ramo32-front.csv','data\ramo32-rear.csv','data\photo32.csv','data\tct32.csv','data\scan32.csv','data\oxide32.csv','data\emission32.csv','data\slab32.csv','data\photon32.csv','data\linear32.csv','data\strong32.csv','data\strong32-status.json','data\full-controls.csv','data\full-reference.csv')
-    'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf','docs\Wang-2.13.pdf','docs\Wang-2.14.pdf','docs\Wang-2.15.pdf','docs\Wang-2.16.pdf','docs\MOS-2.17.pdf')
+    'DocsDir' = @('docs\Physics.pdf','docs\Tutorial.pdf','docs\Wang-2.13.pdf','docs\Wang-2.14.pdf','docs\Wang-2.15.pdf','docs\Wang-2.16.pdf','docs\MOS-2.17.pdf','docs\EMC-2.18.pdf','docs\Brief-2.18.pdf','docs\EMC-2.18.md')
     'ExamplesDir' = @(Get-ChildItem (Join-Path $root 'examples') -File | Where-Object Extension -In '.json','.csv' | Sort-Object Name | ForEach-Object {'examples\'+$_.Name})
     'LegacyDir' = @('legacy\MOS-Studio.html')
     'OldPdfDir' = @('legacy\output\pdf\MOS-study.pdf')
@@ -51,6 +51,8 @@ $groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*35.csv' -F
 $groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*36.csv' -File | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
 $groups.DataDir += 'data\wang36-s4.csv'
 $groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*37.csv' -File | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
+$groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*38.csv' -File | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
+$groups['EmcFiguresDir'] = @(Get-ChildItem (Join-Path $root 'docs/figures/v38') -File -Filter '*.png' | Sort-Object Name | ForEach-Object {'docs\figures\v38\'+$_.Name})
 $parts = @()
 $refs = @()
 foreach ($group in $groups.GetEnumerator()) {
@@ -80,7 +82,9 @@ $xml = @"
  <Directory Id="TARGETDIR" Name="SourceDir">
   <Directory Id="LocalAppDataFolder"><Directory Id="INSTALLDIR" Name="MOS Studio">
    <Directory Id="DataDir" Name="data"/>
-   <Directory Id="DocsDir" Name="docs"/>
+   <Directory Id="DocsDir" Name="docs">
+    <Directory Id="FiguresDir" Name="figures"><Directory Id="EmcFiguresDir" Name="v38"/></Directory>
+   </Directory>
    <Directory Id="ExamplesDir" Name="examples"/>
    <Directory Id="LegacyDir" Name="legacy">
     <Directory Id="OldExamplesDir" Name="examples"/>
@@ -94,6 +98,8 @@ $xml = @"
   <Component Id="Shortcuts" Guid="54AC08B0-02E1-48DF-8B1B-7745300FEC5A">
    <Shortcut Id="Launch" Name="MOS Studio" Target="[INSTALLDIR]MOS-Studio.exe" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="MosLab" Name="MOS Studio - MOS 2D" Target="[INSTALLDIR]MOS-Studio.exe" Arguments="--mos" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="MonteCarlo" Name="MOS Studio - EMC" Target="[INSTALLDIR]MOS-Studio.exe" Arguments="--emc" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="EmcPhysics" Name="MOS Studio - EMC Report" Target="[DocsDir]EMC-2.18.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="MosReport" Name="MOS Studio - MOS" Target="[DocsDir]MOS-2.17.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Wang" Name="MOS Studio - Wang" Target="[DocsDir]Wang-2.16.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Manual" Name="MOS Studio - Tutorial" Target="[DocsDir]Tutorial.pdf" WorkingDirectory="INSTALLDIR"/>
@@ -104,6 +110,8 @@ $xml = @"
    <RemoveFolder Id="RemoveOldExamplesDir" Directory="OldExamplesDir" On="uninstall"/>
    <RemoveFolder Id="RemoveLegacyDir" Directory="LegacyDir" On="uninstall"/>
    <RemoveFolder Id="RemoveDataDir" Directory="DataDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveEmcFigures" Directory="EmcFiguresDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveFigures" Directory="FiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveDocsDir" Directory="DocsDir" On="uninstall"/>
    <RemoveFolder Id="RemoveExamplesDir" Directory="ExamplesDir" On="uninstall"/>
    <RemoveFolder Id="RemoveINSTALLDIR" Directory="INSTALLDIR" On="uninstall"/>
@@ -125,8 +133,8 @@ if ($LASTEXITCODE) { throw 'WiX linker failed' }
 # The portable package shares the MSI manifest, except the historical v1 files.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = Join-Path $out "MOS-Studio-$version-win.zip"
-$items = @('README.md', 'data\README.md','docs\MOS-2.17.md','CONTRIBUTING.md')
-foreach ($key in 'INSTALLDIR','ExamplesDir','DataDir','DocsDir') { $items += $groups[$key] }
+$items = @('README.md', 'data\README.md','docs\MOS-2.17.md','CONTRIBUTING.md','docs\Release-2.18.md')
+foreach ($key in 'INSTALLDIR','ExamplesDir','DataDir','DocsDir','EmcFiguresDir') { $items += $groups[$key] }
 foreach ($shot in 'depth','iv','memory','record') { $items += "docs\figures\v33\$shot.png" }
 foreach ($shot in 'train','scatter','layer','delays') { $items += "docs\figures\v34\$shot.png" }
 foreach ($shot in 'optics','screen','camera','pulse','gate') { $items += "docs\figures\v35\$shot.png" }
