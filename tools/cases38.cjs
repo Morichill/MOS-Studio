@@ -133,6 +133,13 @@ for(let s=0;s<4;s++){
  define("splitAxes","x_weight_v1_s"+s,teng(1,.6,s,{
    emc:{integrator:"split",end_ps:20,weight:3,dt_fs:1}}));
 }
+// Directional audit of the spatial effect at fixed field step and weight.
+// The endpoints k_s1 and x_spatial already exist in the 2.19 archive.
+for(let s=0;s<4;s++)for(const axis of ["length","depth"]){
+ const device=axis==="length"?{nx:mesh1.nx,access:mesh1.access}:{nz:mesh1.nz};
+ define("directional","u_"+axis+"_v1_s"+s,teng(1,.6,s,{device,
+   emc:{integrator:"split",end_ps:20,weight:6,dt_fs:1}}));
+}
 // Frozen matrix for 2.18. Keep the extra sensitivity and precision
 // campaigns available by name without mixing unfinished jobs into it.
 sets.release=["teng","borzdov","convergence","partial","tail","mechanisms","weakSignal","split","binary"].flatMap(k=>sets[k]);
