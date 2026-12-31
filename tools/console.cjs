@@ -17,7 +17,10 @@ function input(file){
 function main(args){
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.17 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.18 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs emc examples/teng38.json output/emc",
+     "node MOS-Solve.cjs emc examples/relax38.json output/hybrid",
+     "node MOS-Solve.cjs emc examples/borzdov38.json output/borzdov",
      "node MOS-Solve.cjs mos2d examples/soi37.json output/soi",
      "node MOS-Solve.cjs mos2d examples/bulk37.json output/bulk",
      "node MOS-Solve.cjs setfit examples/teng37.json output/fit",
@@ -41,7 +44,7 @@ function main(args){
    return;
  }
  const [mode,file,out,csv]=args;
- if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array"].includes(mode)||
+ if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array","emc"].includes(mode)||
     (args.length!==3&&!(mode==="identify"&&args.length===4)))throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
@@ -64,6 +67,25 @@ function main(args){
      tables.layers=parts.rows.map(v=>({...v,mid_nm:(v.from_nm+v.to_nm)/2}));
      tables.currents=parts.currents;
    }
+ }else if(mode==="emc"){
+   const calculate=Object.hasOwn(settings,"continuation")?require("../src/relax.js").run:require("../src/emc.js").simulate;
+   const run=calculate(settings,f=>console.error("EMC",Math.round(100*f),"%"));
+   const {flags,...scalars}=run.summary;
+   summary={...run.summary,parameters:run.config,background:run.background,blocks:run.blocks};
+   tables={metrics:[scalars]};
+   if(run.continuation){
+     summary.continuation={...run.continuation.summary,parameters:run.continuation.parameters};
+     tables.relaxation=run.continuation.rows;
+   }
+   if(run.trace.length>=20&&run.trace.at(-1).time_ps>=20&&run.config.emc.bandwidth_GHz){
+     const scope=require("../src/scope.js");
+     summary.observation=scope.observation(run.trace);
+     tables.phases=scope.acquisition(run.trace);
+   }
+   if(run.trace.length)tables.trace=run.trace;
+   if(run.fields.length)tables.fields=run.fields;
+   tables.valleys=[run.background,...run.blocks].flatMap((b,i)=>b.populations.map((number,band)=>
+     ({group:i-1,band,carriers:number,kinetic_eV:b.kinetic[band],mean_eV:number?b.kinetic[band]/number:null})));
  }else if(mode==="array"){
    const r=require("../src/multigate.js").simulate(settings);
    summary=r.summary;tables={terminal:r.rows,fingers:r.details};

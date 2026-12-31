@@ -135,4 +135,4 @@ function simulate(raw,progress=()=>{}){
    nodeError_mA:nodeError,particleError:chargeError,flags:[...flags]};
  return {summary,rows,details:details.sort((a,b)=>a.finger-b.finger)};
 }
-module.exports={simulate};
+module.exports={simulate,layout};
