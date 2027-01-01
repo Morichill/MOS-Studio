@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using System.Reflection;
-[assembly: AssemblyVersion("2.21.0.0")]
+[assembly: AssemblyVersion("2.22.0.0")]
 [assembly: AssemblyTitle("MOS Studio · Wang")]
 [assembly: AssemblyProduct("MOS Studio")]
 [assembly: AssemblyCompany("Morichill")]
@@ -164,7 +164,7 @@ sealed class Studio:Form {
         b.Cursor=Cursors.Hand;b.Click+=click;parent.Controls.Add(b);
     }
     public Studio(){
-        Text="MOS Studio 2.21   /   Объёмный кремний";
+        Text="MOS Studio 2.22   /   Объёмный кремний";
         Font=Regular;BackColor=Paper;ForeColor=Ink;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(1160,722);MinimumSize=new Size(Width,745);
@@ -181,7 +181,9 @@ sealed class Studio:Form {
         ActionButton(header,new Button(),"Монте-Карло",658,16,146,delegate{
             using(var emc=new EmcLab()){emc.ShowDialog(this);}
         });
-        TextAt(header,"WANG   ·   2025",975,14,170,40,Bold,Color.White).Anchor=AnchorStyles.Top|AnchorStyles.Right;
+        ActionButton(header,new Button(),"Сравнить пучки",948,16,188,delegate{
+            using(var comparison=new CompareLab()){comparison.ShowDialog(this);}
+        });
         ActionButton(header,new Button(),"МОП  ·  2D",816,16,120,delegate{
             using(var mos=new MosLab()){mos.ShowDialog(this);}
         });
@@ -434,6 +436,7 @@ sealed class Studio:Form {
         using(var mos=new MosLab()){mos.Verify(folder);}
         using(var emc=new EmcLab()){emc.Verify(folder);}
         using(var anneal=new PassivationLab()){anneal.Verify(folder,false);}
+        using(var comparison=new CompareLab()){comparison.Verify(folder,false);}
         foreach(string value in new[]{"record","depth","memory","iv"}){
             Switch(value=="depth",value=="memory",value=="iv");
             Refresh();
@@ -466,6 +469,14 @@ sealed class Studio:Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try{
+            if(args.Length==1&&args[0]=="--compare"){
+                using(var lab=new CompareLab())Application.Run(lab);
+                return 0;
+            }
+            if(args.Length==2&&args[0]=="--verify-compare"){
+                using(var lab=new CompareLab())lab.Verify(args[1],true);
+                return 0;
+            }
             if(args.Length==1&&args[0]=="--anneal"){
                 using(var lab=new PassivationLab())Application.Run(lab);
                 return 0;

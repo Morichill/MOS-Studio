@@ -1,0 +1,2 @@
+d78b3910535f06c074b8297ffeffce9bc4ecb886836bfe17146da776bdeb7033  MOS-Studio-2.21.0.msi
+ca70014e959cdb57528c3a7d3da4de75ef5eae7da18ab8eb780d777949fd4de5  MOS-Studio-2.21.0-win.zip

@@ -3,10 +3,10 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$pkg = Join-Path $root 'downloads\MOS-Studio-2.21.0.msi'
+$pkg = Join-Path $root 'downloads\MOS-Studio-2.22.0.msi'
 $sum = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt') -Raw).Split(' ')[0]
 if ((Get-FileHash $pkg).Hash -ne $sum) { throw 'MSI digest mismatch' }
-$zip = Join-Path $root 'downloads\MOS-Studio-2.21.0-win.zip'
+$zip = Join-Path $root 'downloads\MOS-Studio-2.22.0-win.zip'
 $zipHash = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt'))[1].Split(' ')[0]
 if ((Get-FileHash $zip).Hash -ne $zipHash) { throw 'ZIP digest mismatch' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -23,6 +23,36 @@ foreach ($table in 'anneal41','annealChecks41','transport41','passivate41-metric
     if ($tables41 -notcontains "data/$table.csv") { throw "Missing reference table $table" }
 }
 $passivationFiles += $tables41 + $figures41
+$compareFiles = @('docs/Compare-2.22.md','docs/Compare-2.22.pdf','docs/Centres-2.22.md','docs/Beams-2.22.md')
+$tables42 = @(Get-ChildItem (Join-Path $root 'data') -Filter '*.csv' -File |
+    Where-Object Name -Match '42(-.*)?\.csv$' | ForEach-Object {'data/'+$_.Name})
+$figures42 = @(Get-ChildItem (Join-Path $root 'docs/figures/v42') -Filter '*.png' -File | ForEach-Object {'docs/figures/v42/'+$_.Name})
+$exampleFiles = @(Get-ChildItem (Join-Path $root 'examples') -File |
+    Where-Object Extension -In '.json','.csv' | ForEach-Object {'examples/'+$_.Name})
+if (!$figures42.Count) { throw 'No reference comparison figures' }
+if ($exampleFiles -notcontains 'examples/compare42.json') { throw 'Missing comparison example' }
+foreach ($table in 'beamHallen42','beamElectron42','beamBridge42','beamChecks42','beamDepth42','beamGrid42','centres42','centreWave42',
+    'compare42-metrics','compare42-depth','compare42-thermal','compare42-iv','compare42-micro') {
+    if ($tables42 -notcontains "data/$table.csv") { throw "Missing reference table $table" }
+}
+$compareFiles += $tables42 + $figures42 + $exampleFiles
+function Test-ComparePayload([string]$Solver, [string]$Examples, [string]$Target) {
+    $output = Join-Path $Target 'compare42'
+    node $Solver compare (Join-Path $Examples 'compare42.json') $output | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Packaged compare command failed' }
+    $run = Get-Content -Raw -Encoding UTF8 (Join-Path $output 'summary.json') | ConvertFrom-Json
+    if (($run.metrics.state -join ',') -ne 'before,dark,laser,electron,proton,eLaser,pLaser' -or
+        $run.metrics[0].x_um -ne 8 -or [Math]::Abs($run.proton.peak_um - 8) -gt 0.1 -or
+        [Math]::Abs($run.proton.vacanciesPerParticle - 23.697) -gt 0.01 -or
+        $run.proton.stoppedFraction -ne 1 -or $run.electron.stoppedFraction -ne 0 -or
+        $run.electron.vacanciesPerParticle -le 0 -or $run.electron.balance -gt 1e-9 -or
+        $run.proton.balance -gt 1e-9) {
+        throw 'Incorrect packaged electron/proton comparison'
+    }
+    foreach ($table in 'metrics','depth','thermal','iv','micro') {
+        if ((Get-Item -LiteralPath (Join-Path $output "$table.csv")).Length -eq 0) { throw "Empty comparison table $table" }
+    }
+}
 function Test-PassivationPayload([string]$Solver, [string]$Examples, [string]$Target) {
     $output = Join-Path $Target 'passivate41'
     node $Solver passivate (Join-Path $Examples 'passivate41.json') $output | Out-Null
@@ -69,7 +99,7 @@ function Test-EmcPayload([string]$Solver, [string]$Example, [string]$Target) {
 }
 $portable = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
-    foreach ($path in ($passivationFiles + 'docs/Release-2.21.md')) {
+    foreach ($path in ($passivationFiles + $compareFiles + 'docs/Release-2.21.md' + 'docs/Release-2.22.md')) {
         if (!$portable.GetEntry($path)) { throw "Missing $path in portable ZIP" }
     }
     foreach ($path in 'docs/IGBT-2.20.pdf','docs/IGBT-2.20.md','docs/Gate-2.20.md','docs/Bulk-2.20.md','docs/figures/v40/igbt.png','data/gate40.csv','data/bulk40.csv','data/igbt40-mechanisms.csv','data/frontier40.csv','examples/laser40.json','examples/channel40.json','examples/igbt40.json','examples/joint40.json','MOS-Studio.exe','MOS-Solve.cjs','docs/EMC-2.19.pdf','docs/EMC-2.19.md','docs/Brief-2.19.pdf','examples/contact39.json','data/uncertainty39.csv','data/contacts39.csv','data/precision39.csv','data/axes39.csv','data/interaction39.csv','data/shape39.csv','docs/figures/v39/timing.png','docs/EMC-2.18.pdf','docs/Brief-2.18.pdf','docs/EMC-2.18.md','docs/figures/v38/bias.png','examples/teng38.json','data/cases38.csv','docs/Wang-2.16.pdf','data/march33.csv','examples/field33.json','data/exposure34.csv','data/wang34-observations.csv','examples/train34.json','docs/figures/v34/train.png','docs/figures/v36/bands.png','docs/figures/v37/current.png','docs/MOS-2.17.pdf','data/controls37.csv','examples/teng37.json','examples/borzdov37.json','data/wafer37.csv','data/match37.csv','data/runs36.csv','examples/bands36.json','docs/figures/v35/camera.png','data/dense35.csv','examples/plasma35.json') {
@@ -83,13 +113,14 @@ try {
         if ($actual -ne (Get-FileHash -LiteralPath (Join-Path $root $rel)).Hash) { throw "ZIP mismatch: $rel" }
     }
     Write-Output "Verified $($portable.Entries.Count) files in portable ZIP."
-    foreach ($entryName in 'examples/passivate41.json','examples/joint40.json','MOS-Solve.cjs','examples/smoke38.json','examples/contact39.json','examples/decay39.json','examples/decay39.csv') {
+    foreach ($entryName in 'examples/compare42.json','examples/passivate41.json','examples/joint40.json','MOS-Solve.cjs','examples/smoke38.json','examples/contact39.json','examples/decay39.json','examples/decay39.csv') {
         $file = Join-Path $unpacked ([IO.Path]::GetFileName($entryName))
         [IO.Compression.ZipFileExtensions]::ExtractToFile($portable.GetEntry($entryName),$file)
     }
 } finally {
     $portable.Dispose()
 }
+Test-ComparePayload (Join-Path $unpacked 'MOS-Solve.cjs') $unpacked $unpacked
 Test-PassivationPayload (Join-Path $unpacked 'MOS-Solve.cjs') $unpacked $unpacked
 Test-ContactPayload (Join-Path $unpacked 'MOS-Solve.cjs') $unpacked $unpacked
 Test-EmcPayload (Join-Path $unpacked 'MOS-Solve.cjs') (Join-Path $unpacked 'smoke38.json') (Join-Path $unpacked 'output')
@@ -107,14 +138,20 @@ function Invoke-StudioMsi([string]$Action) {
 New-Item -ItemType Directory -Force -Path (Join-Path $root '.build') | Out-Null
 Invoke-StudioMsi 'i'
 try {
-    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.21.0') { throw 'Wrong version' }
+    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.22.0') { throw 'Wrong version' }
     $shell = New-Object -ComObject WScript.Shell
     $links = @{'MOS Studio - IGBT'='MOS-Studio.exe';'MOS Studio - IGBT Report'='docs\IGBT-2.20.pdf';'MOS Studio - EMC'='MOS-Studio.exe';'MOS Studio - EMC Report'='docs\EMC-2.19.pdf';'MOS Studio'='MOS-Studio.exe';'MOS Studio - MOS 2D'='MOS-Studio.exe';'MOS Studio - MOS'='docs\MOS-2.17.pdf';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf';'MOS Studio - Wang'='docs\Wang-2.16.pdf'}
     $links['MOS Studio - Passivation'] = 'MOS-Studio.exe'
     $links['MOS Studio - Passivation Report'] = 'docs\Passivation-2.21.pdf'
+    $links['MOS Studio - Compare'] = 'MOS-Studio.exe'
+    $links['MOS Studio - Compare Report'] = 'docs\Compare-2.22.pdf'
     foreach ($entry in $links.GetEnumerator()) {
         $path = Join-Path $menu ($entry.Key+'.lnk')
         if (!(Test-Path -LiteralPath $path) -or $shell.CreateShortcut($path).TargetPath -ne (Join-Path $dir $entry.Value)) { throw "Bad shortcut: $path" }
+    }
+    $compareLink = $shell.CreateShortcut((Join-Path $menu 'MOS Studio - Compare.lnk'))
+    if ($compareLink.Arguments -ne '--compare' -or $compareLink.WorkingDirectory.TrimEnd('\') -ne $dir) {
+        throw 'Incorrect comparison shortcut'
     }
     $annealLink = $shell.CreateShortcut((Join-Path $menu 'MOS Studio - Passivation.lnk'))
     if ($annealLink.Arguments -ne '--anneal' -or $annealLink.WorkingDirectory.TrimEnd('\') -ne $dir) {
@@ -138,7 +175,7 @@ try {
         foreach ($name in $series.PSObject.Properties.Name) { $required += "data\$name.csv" }
     }
     $required += @('MOS-Solve.cjs','docs\MOS-2.17.pdf','data\fields37.csv','data\channel37.csv','examples\well37.json','examples\rays37.json','data\series37.csv','data\trace37.csv','data\retest37.csv','data\shots37.csv','examples\layers37.json','examples\identify37.json','data\inverse37.csv','data\layers37.csv','data\partition37.csv','examples\pmos37.json','examples\bulk37.json','examples\soi37.json','data\runs36.csv','data\image36.csv','data\bands36.csv','data\criteria36.csv','data\probe36.csv','examples\field36.json','examples\bands36.json','data\dense35.csv','data\image35.csv','data\optics35.csv','data\criteria35.csv','data\probe35.csv','examples\dense35.json','examples\plasma35.json','data\exposure34.csv','data\history34.csv','data\probe34.csv','data\layers34.csv','data\nano34.csv','examples\train34.json','data\march33.csv','data\march33-axis.csv','data\sites33.csv','data\record33-range.csv','examples\field33.json','examples\record33.json')
-    $required += $passivationFiles
+    $required += $passivationFiles + $compareFiles
     foreach ($rel in $required) {
         if (!(Test-Path -LiteralPath (Join-Path $dir $rel) -PathType Leaf)) { throw "Missing file: $rel" }
     }
@@ -148,6 +185,13 @@ try {
     }
     Write-Output "Verified $($payload.Count) files and $($links.Count) Start menu shortcuts."
     $live = Join-Path $probe 'emc-live'
+    Test-ComparePayload (Join-Path $dir 'MOS-Solve.cjs') (Join-Path $dir 'examples') $probe
+    foreach ($table in 'metrics','depth','thermal','iv','micro') {
+        $relative = "compare42\$table.csv"
+        if ((Get-FileHash (Join-Path $unpacked $relative)).Hash -ne (Get-FileHash (Join-Path $probe $relative)).Hash) {
+            throw "MSI and portable builds produced different comparison results in $table"
+        }
+    }
     Test-PassivationPayload (Join-Path $dir 'MOS-Solve.cjs') (Join-Path $dir 'examples') $probe
     if ((Get-FileHash (Join-Path $unpacked 'passivate41\depth.csv')).Hash -ne (Get-FileHash (Join-Path $probe 'passivate41\depth.csv')).Hash) {
         throw 'MSI and portable builds produced different annealed profiles'

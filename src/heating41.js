@@ -44,20 +44,21 @@ function rejectHot(){
  throw Object.assign(Error("Достигнута граница твёрдофазной модели Si (1685 К). Расчёт остаточной подвижности остановлен. Уменьшите энергию или увеличьте радиус."),{code:"MELT_LIMIT"});
 }
 // Invert the monotone H(T) once; interpolation is needed several million times.
-function table(species,constant){
- const bins=32768,step=melt/bins,t=L.vec(bins+2),k=L.vec(bins+2),rate=L.vec(bins+2);
- const base=K.rates(300,species).k2;
- let u=300;
+function table(species,constant,T0=300){
+ const limit=melt-enthalpy(T0);
+ const bins=32768,step=limit/bins,t=L.vec(bins+2),k=L.vec(bins+2),rate=L.vec(bins+2);
+ const base=K.rates(T0,species).k2;
+ let u=T0;
  for(let j=0;j<t.length;j++){
-   if(constant)u=300+j*step/heatCapacity(300);
-   else for(let i=0;i<3;i++)u+=(j*step-enthalpy(u))/heatCapacity(u);
-   t[j]=u-300;k[j]=constant?148:conductivity(u);
+   if(constant)u=T0+j*step/heatCapacity(T0);
+   else for(let i=0;i<3;i++)u+=(j*step+enthalpy(T0)-enthalpy(u))/heatCapacity(u);
+   t[j]=u-T0;k[j]=constant?148:conductivity(u);
    rate[j]=K.rates(u,species).k2-base;
  }
- return {step,t,k,rate};
+ return {step,t,k,rate,limit};
 }
 function factory(c,out,settings){
- const lut=table(c.species,settings.constant);
+ const T0=settings.initial_K??300,lut=table(c.species,settings.constant,T0),melt=lut.limit;
  return (p,b,g,time,op)=>{
    const {nr,nz,k,dz}=g,H=L.vec(k),C=L.vec(k),lambda=L.vec(k),tmp=L.vec(k);
    const coefficients={left:L.vec(k),right:L.vec(k),low:L.vec(k),high:L.vec(k),sink:L.vec(nz)};
@@ -67,9 +68,10 @@ function factory(c,out,settings){
    const optics=settings.alphaLaw==="A2"?{ratio:T=>Math.exp((T-300)/430),reflect:()=>.374}
      :c.alphaMode==="thermal"?opticalLaw(c.wavelength_nm,b,settings.alphaLaw):null;
    const surface=0; // propagation coordinate z=0 on the illuminated face
-   out.thermal=[{time_ns:0,axis_K:300,surface_K:300,mean_K:300}];
-   out.peak=300;out.axisPeak=300;
-   function advance(v,dt,ps){
+   const observe=settings.observer?.(g,lut,out,T0);
+   out.thermal=[{time_ns:0,axis_K:T0,surface_K:T0,mean_K:T0}];
+   out.peak=T0;out.axisPeak=T0;
+   function advance(v,dt,ps,carriers){
      // Lag the positive secant heat capacities. Both cells use the same face
      // conductivity. Each split direction conserves the sum of H times volume.
      for(let i=0;i<k;i++){
@@ -80,7 +82,7 @@ function factory(c,out,settings){
        if(H[i]<0||!Number.isFinite(H[i]))throw Error("Некорректная энтальпия до теплопереноса.");
        const d=lut.t[j]+f*(lut.t[j+1]-lut.t[j]);
        lambda[i]=lut.k[j]+f*(lut.k[j+1]-lut.k[j]);
-       C[i]=d>0?Math.min(melt,H[i])/d:heatCapacity(300);v[i]=H[i]>melt?H[i]/C[i]:d;
+       C[i]=d>0?Math.min(melt,H[i])/d:heatCapacity(T0);v[i]=H[i]>melt?H[i]/C[i]:d;
      }
      const scale=p.Cvol*1e6/p.K;
      for(let i=0;i<k;i++){
@@ -103,18 +105,25 @@ function factory(c,out,settings){
        if(H[i]>=melt)rejectHot();
        const z=H[i]/lut.step,j=z|0,f=z-j;
        v[i]=lut.t[j]+f*(lut.t[j+1]-lut.t[j]);
-       if(v[i]>=1385)rejectHot();
+       if(T0+v[i]>=1685)rejectHot();
        const a=lut.rate[j]+f*(lut.rate[j+1]-lut.rate[j]);
        dose[i]+=.5*(previous[i]+a)*dt;
        previous[i]=a;
-       out.peak=Math.max(out.peak,300+v[i]);
+       if(T0+v[i]>out.peak){out.peak=T0+v[i];out.peakZ=(i/nr)|0;out.peakR=i%nr}
      }
-     for(let i=0;i<nz;i++)maxima[i]=Math.max(maxima[i],300+v[i*nr]);
+     observe?.(H,dt);
+     for(let i=0;i<nz;i++)maxima[i]=Math.max(maxima[i],T0+v[i*nr]);
      let mean=0;
      for(let j=0;j<nr;j++)mean+=(v[lo*nr+j]*(1-w)+v[hi*nr+j]*w)*g.fraction[j];
-     const axis_K=300+v[lo*nr]*(1-w)+v[hi*nr]*w;
+     const axis_K=T0+v[lo*nr]*(1-w)+v[hi*nr]*w;
+     if(settings.sampleCarriers){
+       const excess=(carriers[lo*nr]*(1-w)+carriers[hi*nr]*w)*1e-6;
+       settings.sampleCarriers((ps-origin)*.001,dt,axis_K,excess);
+     }
      out.axisPeak=Math.max(out.axisPeak,axis_K);
-     out.thermal.push({time_ns:(ps-origin)*.001,axis_K,mean_K:300+mean,surface_K:300+v[surface*nr]});
+     let front=v[surface*nr];
+     if(settings.wave)for(let j=1;j<nr;j++)front=Math.max(front,v[surface*nr+j]);
+     out.thermal.push({time_ns:(ps-origin)*.001,axis_K,mean_K:T0+mean,surface_K:T0+front});
    }
    return {H,advance,optics};
  };
@@ -127,10 +136,12 @@ function bracket(x,v){
  return [i,i+1,(v-x[i])/(x[i+1]-x[i])];
 }
 function pulse(c,settings={}){
+ if(settings.wave)require("./wave.js");
  const p={...L.preset("power"),lambda:c.wavelength_nm,width:c.width_ps,energy:c.energy_nJ,waist:c.waist_um,
    source:c.side,activeR:c.radius_um,focus:c.side==="front"?c.focus_um:351-c.focus_um,
    probeZ:c.side==="front"?c.center_um:351-c.center_um,quality:c.quality,tau:c.tau_ns,
    K:148,Cvol:heatCapacity(300)*1e-6,damage:"off",tail:settings.tail_ps??2e7,
+   T0:settings.initial_K??300,propagation:settings.wave?"wave":"rays",
    trans:1,fca:settings.fca_cm2??c.fca_cm2??0,alpha:settings.alpha_cm??-1};
  if(settings.alphaLaw==="A2"){
    if(c.wavelength_nm!==532)throw Error("Коэффициенты A2 заданы для 532 нм.");
@@ -152,9 +163,10 @@ function pulse(c,settings={}){
  out.check={...r.check,absorbed_nJ:r.absorbed*1e9,transmitted_nJ:r.transmitted*1e9,
    one_nJ:r.one*1e9,two_nJ:r.two*1e9,fca_nJ:r.passive*1e9,peakPairs_cm3:r.peaks.nMax.peak,
    maxGenerated_cm3:r.peaks.pairs.peak,kerr_rad:r.phase.kerr,drude_rad:r.phase.drude,
-   residualTemperature_K:r.signal.at(-1).Tmax-300,finalTarget_K:end.axis_K,
+   residualTemperature_K:r.signal.at(-1).Tmax-p.T0,finalTarget_K:end.axis_K,
+   ...(settings.wave?r.phase.wave:{}),
    steps:r.signal.length-1,nz:r.g.nz,nr:r.g.nr};
- return {...out,g:r.g,pairs:r.field.pairs};
+ return {...out,g:r.g,pairs:r.field.pairs,absorbed:r.field.absorbed};
 }
 // Each shot is followed by cooling to 300 K. Only excess thermal reaction
 // above the ambient rate is accumulated. No arbitrary exposure is assigned

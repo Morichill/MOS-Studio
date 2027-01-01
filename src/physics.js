@@ -554,14 +554,15 @@ function simulate(p,marks,progress,solidFactory=null){
        for(let j=0;j<rays;j++){
          let P=light[j];if(P<=0)continue;
          const start=starts[j],stop=starts[j+1];
-         let band=b.alpha;
+         let band=b.alpha,entry=1;
          if(solid?.optics&&g.active[i]){
            let dT=0;
            for(let l=start;l<stop;l+=2)dT+=heat[links[l]]*links[l+1];
-           const mult=solid.optics.ratio(300+dT);
+           const mult=solid.optics.ratio(p.T0+dT);
            band*=mult;
            if(i===0){
-             const r=solid.optics.reflect(300+dT,mult),adjusted=P*(1-r)/(1-b.R);
+             const r=solid.optics.reflect(p.T0+dT,mult),adjusted=P*(1-r)/(1-b.R);
+             entry=adjusted/P;
              extraReflection+=(P-adjusted)*dt;P=adjusted;
            }
          }
@@ -575,7 +576,7 @@ function simulate(p,marks,progress,solidFactory=null){
          const parasitic=p.parasitic*100+p.fca*1e-4*nBar;
          const alpha=g.active[i]?(band+parasitic):0,beta=g.active[i]?b.beta:0;
          const [exit,lin,tpa]=attenuation(I,alpha,beta,dz[i]);
-         if(wave)wave.update(j,exit/I,g.active[i]?waveNumber*dz[i]*(p.kerr*1e-4*(I+exit)/2-drudeFactor*nBar):0);
+         if(wave)wave.update(j,entry*(exit/I),g.active[i]?waveNumber*dz[i]*(p.kerr*1e-4*(I+exit)/2-drudeFactor*nBar):0);
          light[j]=exit*area[j];
          const dE=area[j]*dt,eg=alpha>0?lin*dE*band/alpha:0,ee=tpa*dE,ep=lin*dE-eg;
          one+=eg;two+=ee;passive+=ep;
@@ -624,7 +625,7 @@ function simulate(p,marks,progress,solidFactory=null){
    const change=thermal?thermal.advance(dt,heat,ts[s]):null;
    if(kinetic)Object.assign(change,kinetic.advance(dt,heat));
    recorder?.record(ts[s],n,thermal?.liquid);
-   if(solid)solid.advance(heat,dt,ts[s]);
+   if(solid)solid.advance(heat,dt,ts[s],n);
    else if(!thermal)transport(heat,g,heatOp,dt,tmp);
    let countA=0,ng=0,Tch=0,nsheet=0,filled=0,TP=0,NP=0,count=0,lattice=0,nonthermal=0;
    for(let i=0;i<nz;i++){

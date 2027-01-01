@@ -1,6 +1,6 @@
 # MOS Studio 2.21.0
 
-[MSI](https://github.com/Morichill/MOS-Studio/raw/v2.21.0/downloads/MOS-Studio-2.21.0.msi) · [ZIP](https://github.com/Morichill/MOS-Studio/raw/v2.21.0/downloads/MOS-Studio-2.21.0-win.zip) · [SHA-256](../downloads/SHA256SUMS.txt) · [Отчёт PDF](Passivation-2.21.pdf) · [Руководство](Passivation-2.21.md)
+[MSI](https://github.com/Morichill/MOS-Studio/raw/v2.21.0/downloads/MOS-Studio-2.21.0.msi) · [ZIP](https://github.com/Morichill/MOS-Studio/raw/v2.21.0/downloads/MOS-Studio-2.21.0-win.zip) · [SHA-256](../downloads/SHA256SUMS-2.21.0.txt) · [Отчёт PDF](Passivation-2.21.pdf) · [Руководство](Passivation-2.21.md)
 
 ## Пассивация в кремниевом IGBT
 

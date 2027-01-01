@@ -19,7 +19,8 @@ async function main(args){
  if(workerData?.operation==="mos-emc-replica")return require("../src/replicas.js").worker(workerData.raw,parentPort);
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.21 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.22 · автономные расчёты · Node.js 22+",
+     "node MOS-Solve.cjs compare examples/compare42.json output/compare",
      "node MOS-Solve.cjs passivate examples/passivate41.json output/passivation",
      "node MOS-Solve.cjs igbt examples/igbt40.json output/igbt",
      "node MOS-Solve.cjs igbt-scan examples/scan40.json output/sweep",
@@ -53,12 +54,14 @@ async function main(args){
    return;
  }
  const [mode,file,out,csv]=args;
- if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array","emc","contacts","decay","igbt","igbt-scan","passivate"].includes(mode)||
+ if(!["device","record","memory","field","train","plasma","bands","mos2d","setfit","shots","focus","layers","identify","array","emc","contacts","decay","igbt","igbt-scan","passivate","compare"].includes(mode)||
     (args.length!==3&&!(["identify","decay"].includes(mode)&&args.length===4)))throw Error("Проверьте аргументы с --help");
  const settings=input(file);
  let summary,tables;
  if(fs.existsSync(out))throw Error("Папка результата уже существует");
- if(mode==="passivate"){
+ if(mode==="compare"){
+   ({summary,tables}=require("../src/compare.js").simulate(settings));
+ }else if(mode==="passivate"){
    ({summary,tables}=require("../src/passivate.js").simulate(settings));
  }else if(mode==="igbt-scan"){
    ({summary,tables}=require("../src/igbt.js").sweep(settings));

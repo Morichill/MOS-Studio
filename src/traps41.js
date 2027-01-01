@@ -7,9 +7,13 @@ const levels=Object.freeze({
  VO:[0,-.17],VOH:[0,-.32],V2:[1,.20,-.42,-.23],V2O:[1,.23,-.46,-.20]
 });
 function species(c){
- const cn=c.sigmaN_cm2*1e7*scale,cp=c.sigmaP_cm2*1e7*scale;
  function build(name){
-   const [start,...energies]=levels[name];
+   // Optional amphoteric VOH branch. Preserve the earlier, single-level
+   // 2.21 reference for input files without independent VOH cross sections.
+   const both=name==="VOH"&&c.vohN_cm2!==undefined;
+   const cn=(both?c.vohN_cm2:c.sigmaN_cm2)*1e7*scale;
+   const cp=(both?c.vohP_cm2:c.sigmaP_cm2)*1e7*scale;
+   const [start,...energies]=both?[1,.28,-.32]:levels[name];
    const transitions=energies.map(E=>{
      const n1=E<0?2.8e4*Math.exp(E/theta):ni*ni/(1.04e4*Math.exp(-E/theta));
      return {n1,p1:ni*ni/n1};

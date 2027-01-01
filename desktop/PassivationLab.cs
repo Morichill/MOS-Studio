@@ -34,6 +34,7 @@ sealed class AnnealChart : Control {
         public readonly double[] X;
         public readonly Line[] Lines;
         public double? Marker {get;set;}
+        public double MarkerRadius {get;set;}
         public string Note {get;set;}
         public Data(string axis,string xTitle,string yTitle,double[] x,params Line[] lines){
             Axis=axis;XTitle=xTitle;YTitle=yTitle;X=x;Lines=lines;
@@ -62,7 +63,8 @@ sealed class AnnealChart : Control {
             if(first<0||last-first<2||(first==0&&last==X.Length-1))return this;
             int n=last-first+1;
             var curves=Lines.Select(s=>new Line(s.Key,s.Name,s.Color,s.Values.Skip(first).Take(n).ToArray(),s.Style));
-            return new Data(Axis,XTitle,YTitle,X.Skip(first).Take(n).ToArray(),curves.ToArray()){Marker=Marker,Note=Note};
+            return new Data(Axis,XTitle,YTitle,X.Skip(first).Take(n).ToArray(),curves.ToArray()){
+                Marker=Marker,MarkerRadius=MarkerRadius,Note=Note};
         }
     }
     readonly Font tick=new Font("Segoe UI",9),keyFont=new Font("Segoe UI Semibold",9.5f);
@@ -124,6 +126,12 @@ sealed class AnnealChart : Control {
         if(data==null||Width<360||Height<180)return;
         var g=e.Graphics;
         plot=new Rectangle(89,52,Width-131,Height-128);
+        if(data.Marker.HasValue&&data.MarkerRadius>0){
+            float left=Math.Max(plot.Left,PixelX(data.Marker.Value-data.MarkerRadius));
+            float right=Math.Min(plot.Right,PixelX(data.Marker.Value+data.MarkerRadius));
+            if(right>left)using(var band=new SolidBrush(Color.FromArgb(25,MosPlot.Teal)))
+                g.FillRectangle(band,left,plot.Top,right-left,plot.Height);
+        }
         using(var line=new Pen(MosPlot.Rule)){
             foreach(var t in Ticks(ymin,ymax,Math.Max(3,plot.Height/45))){
                 float y=PixelY(t);
@@ -292,7 +300,7 @@ sealed class PassivationLab : Form {
     volatile string message;
     string output;
 
-    static string Num(double x){
+    internal static string Num(double x){
         if(x==0)return "0";
         return x.ToString(Math.Abs(x)<.001||Math.Abs(x)>=1e5?"0.####E+0":"G6",CultureInfo.CurrentCulture);
     }
@@ -320,7 +328,10 @@ sealed class PassivationLab : Form {
         Font=regular;BackColor=MosPlot.Paper;ForeColor=Ink;ClientSize=new Size(1192,712);MinimumSize=Size;
         var top=new Panel{Dock=DockStyle.Top,Height=62,BackColor=Ink};Controls.Add(top);
         TextAt(top,"MOS Studio",20,5,157,50,heading,Color.White);
-        TextAt(top,"IGBT    /    ПАССИВАЦИЯ ДЕФЕКТОВ",181,9,306,44,regular,Color.FromArgb(167,217,211));
+        TextAt(top,"IGBT    /    ПАССИВАЦИЯ",165,9,182,44,regular,Color.FromArgb(167,217,211));
+        ActionAt(top,new Button(),"Сравнить пучки",350,14,159,Teal,delegate{
+            using(var comparison=new CompareLab()){comparison.ShowDialog(this);}
+        });
         importMenu.Items.Add("Задание JSON…",null,delegate{Open(false);});
         importMenu.Items.Add("Результаты расчёта…",null,delegate{Open(true);});
         ActionAt(top,open,"Открыть   ▾",521,14,147,Slate,delegate{importMenu.Show(open,0,open.Height);}).Anchor=TR;
@@ -459,7 +470,7 @@ sealed class PassivationLab : Form {
         status.ForeColor=Rust;
         status.Text="Выбрано 808 нм, 4000 нДж с α(T) и FCA. Показаны предыдущие результаты. Нажмите «Рассчитать на CPU».";
     }
-    static StreamReader Resource(string id){
+    internal static StreamReader Resource(string id){
         Stream stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(id);
         if(stream==null)throw new FileNotFoundException("В сборке отсутствует пример "+id);
         return new StreamReader(stream,Utf8);
@@ -507,7 +518,7 @@ sealed class PassivationLab : Form {
             throw new InvalidDataException("Для α(T) выберите длину волны 460–1064 нм или поглощение при 300 К.");
         return p;
     }
-    static string Editable(double x){
+    internal static string Editable(double x){
         string text=x.ToString("R",CultureInfo.CurrentCulture);
         if(Math.Abs(x)>=1e5&&text.IndexOf('E')<0){
             string shorter=x.ToString("0.###############E+0",CultureInfo.CurrentCulture);
@@ -573,7 +584,7 @@ sealed class PassivationLab : Form {
 
     // The distributed and locally computed files use the same schema.
     // Only numeric columns and the two labels state / flags are consumed.
-    sealed class Table {
+    internal sealed class Table {
         readonly Dictionary<string,double[]> numbers=new Dictionary<string,double[]>();
         public readonly int Count;
         public Table(List<Row> rows,string columns,string axis=null){
@@ -594,7 +605,7 @@ sealed class PassivationLab : Form {
         public double[] this[string key]{get{return numbers[key];}}
         public double At(string key,int i=0){return numbers[key][i];}
     }
-    static List<Row> Rows(string source,bool embedded,string key){
+    internal static List<Row> Rows(string source,bool embedded,string key){
         string file=embedded?null:Path.Combine(source,key+".csv");
         if(!embedded&&new FileInfo(file).Length>20000000)throw new InvalidDataException("Слишком большая таблица "+key);
         using(var reader=embedded?Resource(source+"-"+key):new StreamReader(file,Utf8)){
@@ -884,7 +895,7 @@ sealed class PassivationLab : Form {
         var p=Normalize(ReadExample(i));
         Display(new Experiment(Examples[i],true,p),true,"Показан встроенный расчёт. Измените параметры и нажмите «Рассчитать на CPU», чтобы провести свой опыт.");
     }
-    static void CheckSame(Options p,Options q){
+    internal static void CheckSame(Options p,Options q){
         foreach(var item in p){
             string key=item.Key;
             bool mismatch;
@@ -961,7 +972,7 @@ sealed class PassivationLab : Form {
             Process.Start(new ProcessStartInfo(current.Directory){UseShellExecute=true});
         }catch(Exception err){Notify(err);}
     }
-    static string Solver {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"MOS-Solve.cjs");}}
+    internal static string Solver {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"MOS-Solve.cjs");}}
     void Busy(bool busy){
         tabs.Enabled=reset.Enabled=example.Enabled=open.Enabled=save.Enabled=!busy;
         run.Text=busy?"Остановить":"Рассчитать на CPU";
@@ -971,19 +982,25 @@ sealed class PassivationLab : Form {
             timer.Start();
         }else timer.Stop();
     }
-    void Start(string work){
-        pending=Input();
+    // Both bulk-Si experiments use the same local CLI and process lifetime.
+    // Input files are never sent through a shell, including paths with spaces.
+    internal static Process Launch(string work,string command,string input,out string output){
         string exe=MosLab.Node();
         if(!File.Exists(Solver))throw new FileNotFoundException("Для расчёта требуется MOS-Solve.cjs рядом с программой.");
         Directory.CreateDirectory(work);
         string file=Path.Combine(work,"input.json");
         output=Path.Combine(work,"output");
-        File.WriteAllText(file,json.Serialize(pending),Utf8);
-        var setup=new ProcessStartInfo(exe,"\""+Solver+"\" passivate \""+file+"\" \""+output+"\""){
+        using(var stream=new FileStream(file,FileMode.CreateNew,FileAccess.Write))
+        using(var writer=new StreamWriter(stream,Utf8))writer.Write(input);
+        var setup=new ProcessStartInfo(exe,"\""+Solver+"\" "+command+" \""+file+"\" \""+output+"\""){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=work,
             RedirectStandardOutput=true,RedirectStandardError=true,StandardErrorEncoding=Utf8};
+        return Process.Start(setup);
+    }
+    void Start(string work){
+        pending=Input();
         message="Расчёт прерван.";
-        job=Process.Start(setup);
+        job=Launch(work,"passivate",json.Serialize(pending),out output);
         job.OutputDataReceived+=delegate{};
         job.ErrorDataReceived+=delegate(object src,DataReceivedEventArgs v){
             if(Object.ReferenceEquals(job,src)&&!String.IsNullOrWhiteSpace(v.Data))message=v.Data;

@@ -1,4 +1,23 @@
-# Данные MOS Studio 2.21
+# Данные MOS Studio 2.22
+
+## Сравнение лазера, электронов и протонов в IGBT
+
+[Статья PDF](../docs/Compare-2.22.pdf) · [Три задания и словарь переменных](../docs/Compare-2.22.md) · [Электронные состояния](../docs/Centres-2.22.md) · [Пучки](../docs/Beams-2.22.md)
+
+Все 35 таблиц серии 42 воспроизводятся из корня репозитория командой `npm run study:compare`. Для выборочной проверки служит `npm run test:compare`. Основной расчёт не требует Python, компилятора, GPU или браузера.
+
+| Таблицы | Генератор и назначение |
+|---|---|
+| [metrics](compare42-metrics.csv), [depth](compare42-depth.csv), [iv](compare42-iv.csv), [thermal](compare42-thermal.csv), [micro](compare42-micro.csv) | [study42](../tools/study42.cjs) даёт рабочие точки, профили, ВАХ, нагрев и рассеяние для [примера](../examples/compare42.json) |
+| [selection](selection42.csv), [convergence](convergence42.csv), [dry](dry42.csv), [oxygen](oxygen42.csv), [beamPairs](beamPairs42.csv) | [selection42](../tools/selection42.cjs) варьирует профили H, оптику, выход VO, подвижную долю H и разрешение при фиксированных n, p сетки 1. MELT_LIMIT исключает расчёт после плавления |
+| [layer](layer42.csv) | [layer42](../tools/layer42.cjs) повторно решает задачу прибора на каждой из трёх сеток для двух серий, включая транспорт по всей толщине контрольного слоя |
+| [charge](charge42.csv), [chargeCheck](chargeCheck42.csv), [optics](optics42.csv) | [charge42](../tools/charge42.cjs) оценивает зарядовые состояния пробного H, входной оптический баланс и пределы статистики |
+| [matched](matched42.csv) | [matched42](../tools/matched42.cjs) сопоставляет экспозиции по трём независимым нормировкам |
+| [implant](implant42.csv), [implantCheck](implantCheck42.csv), [donors](donors42.csv) | [implant42](../tools/implant42.cjs) и [donors42](../tools/donors42.cjs) проверяют гипотезу о доставке H протонами и предел по дополнительному ионизованному заряду |
+| [beamGrid](beamGrid42.csv), [beamChecks](beamChecks42.csv), [beamDepth](beamDepth42.csv), [beamHallen](beamHallen42.csv), [beamElectron](beamElectron42.csv), [beamBridge](beamBridge42.csv) | [beams42](../tools/beams42.cjs) рассчитывает профили, сопоставляет их с DLTS и восстанавливает теоретические значения JPL |
+| [centres](centres42.csv), [centreCheck](centreCheck42.csv), [centreLifetime](centreLifetime42.csv) и остальные centre*42.csv | [centres42](../tools/centres42.cjs) рассчитывает заселённости, угловое рассеяние, время жизни и сходимость квадратур. Сначала выполните варианты `--screen` и `--device`, затем запустите без аргументов |
+
+В отчёте сравниваются условные численные сценарии. Прохождение критерия селективности не гарантирует повышения подвижности. Сравните `ppmN` в центре с `layerNppm` и `minNppm` по слою, а затем с `delta_mV` на рабочем токе.
 
 ## Пассивация в Si-IGBT на глубине 8 мкм
 

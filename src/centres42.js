@@ -1,0 +1,246 @@
+"use strict";
+// Cooled silicon at 300 K. All comparisons use the same local n,p.
+// Number densities in cm^-3, cross sections in cm², μ in cm²/(V s).
+const {create:transport}=require("./transport41.js");
+const {q,kB}=require("./physics.js");
+const defaults=Object.freeze({
+ n_cm3:1087861750616992.1,p_cm3:1077660853163009.4,nd_cm3:1.2e13,muN:1200,muP:420,
+ voN_cm2:2e-16,voP_cm2:1.5e-14,vohN_cm2:1e-15,vohP_cm2:1e-15,
+ voAcceptor_eV:.17,vohDonor_eV:.28,vohAcceptor_eV:.32
+});
+const ni=1e10,theta=kB*300/q,speed=1e7;
+const vacancy=Object.freeze({model:"contact",lengthN_nm:.20378337367127153,lengthP_nm:.37253111398986233});
+let kinetic;
+function range(x,lo,hi,label){
+ if(!Number.isFinite(x)||x<lo||x>hi)throw RangeError("Si centres: "+label+" outside ["+lo+", "+hi+"]");
+ return x;
+}
+function validate(obj,keys){
+ if(!obj||typeof obj!=="object"||Array.isArray(obj)||Object.keys(obj).some(k=>!keys.includes(k)))
+   throw TypeError("Invalid Si centre options");
+}
+
+// A positive level is above Ev, a negative level below Ec. In a chain
+// +/0/- the two transitions share one population. Both rates satisfy
+// detailed balance with the same intrinsic density as traps41.js.
+function occupation(n,p,levels){
+ let weight=1,norm=1,loss=0;
+ const rates=[];
+ for(const [E,sn,sp] of levels){
+   const n1=E<0?2.8e19*Math.exp(E/theta):ni*ni/(1.04e19*Math.exp(-E/theta));
+   const p1=ni*ni/n1,cn=sn*speed,cp=sp*speed;
+   const lower=cn*n1+cp*p;
+   loss+=weight*cn*cp/lower;
+   const upper=cn*n+cp*p1;
+   rates.push(upper,lower);
+   weight*=upper/lower;
+   norm+=weight;
+ }
+ const positive=levels.length===2?1/norm:0,negative=weight/norm;
+ // Use R/Δ and np-ni² = Δ(n+p+sqrt((n-p)²+4ni²))/2. Well-defined
+ // also in the small-signal limit at equilibrium.
+ return {positive,negative,rates,loss:loss/norm*(n+p+Math.hypot(n-p,2*ni))/2};
+}
+
+// Exact step from a neutral centre, in a time-independent 300 K bath.
+// 'a,c' increase the electron count, 'b,d' decrease it. Use both
+// nonzero eigenvalues of the three-state birth/death generator.
+function chargeStep(vo,voh,time_ns){
+ const t=range(time_ns,0,1e18,"time_ns")*1e-9;
+ const [a,b,c,d]=voh.rates,one=vo.rates[0]+vo.rates[1];
+ const trace=a+b+c+d,product=a*c+a*d+b*d;
+ const split=Math.hypot(a+b-c-d,2*Math.sqrt(b*c));
+ const fast=(trace+split)/2,slow=product/fast;
+ const decay=-Math.expm1(-slow*t);
+ const two=Math.exp(-slow*t)*(-Math.expm1(-split*t))/split;
+ const at=(steady,initialRate)=>steady*decay+(initialRate-slow*steady)*two;
+ return {time_ns,voRelax_ns:1e9/one,vohFast_ns:1e9/fast,vohSlow_ns:1e9/slow,
+   voMinus:vo.negative*(-Math.expm1(-one*t)),vohPlus:at(voh.positive,b),vohMinus:at(voh.negative,c)};
+}
+
+// Reproducible reduction of the 192-node archive. Each number is the
+// ratio of inverse-mobility increments (partial waves / first Born).
+// Order: donor background, screening density, electron/hole, -/+ charge.
+// Rebuild via tools/centres42.cjs. No runtime file or network dependency.
+const screenGrid=[2165522603780001.5,2.0012e16,5e16,2.00012e17];
+const donorGrid=[1.2e13,1e14,1e15,3e15,1e16,3e16],ionGrid=[1e10,1e12,1e13,1e14,1e15,1e16];
+const factors=[
+[0.5385495216,0.5389824039,0.542576796,0.5654656424,0.641028468,0.7585669996],
+[0.6753530435,0.6758200133,0.6796429516,0.7020732757,0.7618769897,0.8389455267],
+[0.7555882605,0.7557887393,0.7574808294,0.7687857682,0.806588492,0.8649378688],
+[0.6250172203,0.625211432,0.6268677873,0.6386524735,0.6862670454,0.7784440507],
+[0.4351901338,0.4353398519,0.4366551276,0.4471186643,0.4969384337,0.6184225711],
+[0.6546660894,0.6548629908,0.6565840653,0.6697616506,0.7223526845,0.8097761073],
+[0.7643093775,0.7643722112,0.7649334804,0.7698221008,0.7960611403,0.8537835848],
+[0.5324036074,0.5324579772,0.5329452477,0.537305582,0.5642374742,0.6497913798],
+[0.4001190712,0.4001902014,0.4008284809,0.4065560785,0.4410472318,0.5473062297],
+[0.6649190236,0.6650191469,0.6659154498,0.6737906157,0.7155610235,0.8030796468],
+[0.7926123913,0.7926414346,0.7929037867,0.7953794545,0.812483599,0.8624991642],
+[0.4990226697,0.4990476831,0.4992739948,0.5014412255,0.517989978,0.5873019064],
+[0.3636550182,0.3636727584,0.3638336974,0.3654110691,0.3788217704,0.4454681864],
+[0.7229807346,0.7230073399,0.7232485447,0.7255975493,0.7444969775,0.8149722538],
+[0.8868988147,0.88690526,0.886963781,0.8875418568,0.8927145949,0.9190025078],
+[0.4628918157,0.4628980247,0.4629544276,0.463514291,0.4687509797,0.5038608872],
+[0.5771531641,0.5773156415,0.578764243,0.5911155056,0.650431286,0.7606966941],
+[0.7170520504,0.7171928188,0.7184417589,0.7286903151,0.7716696394,0.8414205285],
+[0.7809014506,0.780978786,0.7816681787,0.7875307409,0.8152572767,0.867400674],
+[0.6472115889,0.6473031778,0.6481229766,0.6553285218,0.6941514331,0.7806555949],
+[0.4534338596,0.4535230617,0.4543237276,0.4615143282,0.5039259225,0.6201945967],
+[0.679583065,0.6796891383,0.6806383189,0.688936138,0.7310149074,0.8120870715],
+[0.7758306909,0.7758754301,0.7762781716,0.7799693179,0.8023061899,0.8560416184],
+[0.5407921108,0.5408339269,0.5412112064,0.5447400618,0.5689357997,0.6515490986],
+[0.4101362733,0.4101911898,0.4106864235,0.415296695,0.4460964948,0.5487762921],
+[0.6800359776,0.6801091243,0.6807674924,0.6867894863,0.7226083711,0.8051207301],
+[0.7989836598,0.7990086567,0.7992347529,0.8013912948,0.8169139444,0.864411066],
+[0.5032326858,0.503255172,0.503458838,0.5054266717,0.5209821248,0.5886492371],
+[0.3662816174,0.3662985038,0.3664517207,0.3679555533,0.3808626006,0.4463210095],
+[0.7275581131,0.7275830265,0.7278089313,0.7300124611,0.7479306111,0.8163235699],
+[0.8888727342,0.8888789603,0.8889354927,0.8894941046,0.8945049183,0.9201416462],
+[0.4639856327,0.4639917293,0.4640471119,0.4645969864,0.4697503533,0.5045171807],
+[0.6687152446,0.6687493894,0.6690588015,0.6720584132,0.6953448943,0.7721684006],
+[0.7985607275,0.7985801033,0.7987556127,0.8004508769,0.8133128748,0.8545801309],
+[0.8567337614,0.856738536,0.856782061,0.8572271127,0.8617555703,0.8841294328],
+[0.7207150832,0.7207374438,0.720940144,0.72291207,0.7386369167,0.7957611105],
+[0.5207350688,0.520763312,0.5210194669,0.5235235892,0.5442874031,0.6318076671],
+[0.7589042582,0.7589262216,0.7591252382,0.7610537459,0.7760006759,0.82666764],
+[0.8371323151,0.837143223,0.8372421077,0.838204458,0.8459033871,0.8745716051],
+[0.5872813882,0.5872992467,0.5874612861,0.5890518688,0.6026513845,0.6660807368],
+[0.4598888721,0.4599113749,0.460115542,0.4621185397,0.4791950471,0.5596294043],
+[0.7478704752,0.7478921383,0.7480885163,0.7499989734,0.7652024456,0.8195725586],
+[0.8436649214,0.8436749742,0.8437661578,0.8446582495,0.8520517077,0.88133471],
+[0.5334534672,0.5334665369,0.5335851826,0.5347552966,0.5451326777,0.6006514017],
+[0.3871149568,0.3871267102,0.3872334385,0.3882890342,0.3978626226,0.4538790108],
+[0.762379397,0.7623943698,0.7625302637,0.7638676701,0.7754647612,0.8279643401],
+[0.9071836008,0.9071880968,0.9072289285,0.9076332557,0.9113213823,0.9311626714],
+[0.4742015014,0.4742067072,0.474254006,0.4747244176,0.4791942895,0.5108877185],
+[0.724226114,0.7242391204,0.7243572003,0.7255224502,0.7358390016,0.7851698904],
+[0.8404647335,0.8404706909,0.8405247731,0.8410581941,0.8457637001,0.8683598612],
+[0.9030153438,0.9030130726,0.9029925517,0.9027993118,0.9016923445,0.9044400692],
+[0.7739020945,0.7739102893,0.7739846945,0.7747197426,0.7812921479,0.8145465947],
+[0.5739594833,0.5739726595,0.5740923235,0.5752772464,0.5860949945,0.6468363704],
+[0.8082737161,0.8082809764,0.8083468921,0.8089975378,0.8147763489,0.8434495885],
+[0.8971731485,0.8971733056,0.897174754,0.8971911492,0.8974964804,0.9024102921],
+[0.6369805003,0.6369893816,0.6370700474,0.6378695634,0.6452298735,0.6883546762],
+[0.5060315648,0.5060431029,0.5061479036,0.5071870386,0.51679028,0.5746847091],
+[0.7990444387,0.7990522327,0.7991229981,0.7998218951,0.8060568294,0.8374799595],
+[0.8989925874,0.8989945279,0.8990121492,0.8991864328,0.9007624995,0.909363809],
+[0.5729442262,0.5729518082,0.5730206857,0.5737045296,0.5800978116,0.62086418],
+[0.4154053973,0.4154129309,0.4154813759,0.4161616776,0.4225870889,0.4662931817],
+[0.8047732188,0.8047807152,0.8048487977,0.8055231099,0.811685066,0.8456583089],
+[0.9396549366,0.9396572151,0.9396779118,0.9398832018,0.9417820329,0.9524137794],
+[0.4926496917,0.4926537359,0.4926904876,0.4930565919,0.4965847397,0.5232863228],
+[0.7812984613,0.7813022141,0.7813363132,0.7816755923,0.7849066429,0.8068902295],
+[0.8787107619,0.8787120778,0.8787240345,0.8788430135,0.8799773175,0.8878036535],
+[0.942159996,0.9421580731,0.9421406135,0.9419681211,0.940428914,0.9333051891],
+[0.8294986796,0.8295006806,0.8295188621,0.8296998228,0.8314285751,0.8434826378],
+[0.6397058456,0.6397106181,0.6397539883,0.6401860155,0.6443465753,0.6749977433],
+[0.8564877439,0.8564894678,0.856505133,0.8566610515,0.8581509337,0.8685906089],
+[0.9699002789,0.96989684,0.9698656086,0.9695564209,0.9667450268,0.9521070267],
+[0.7081665883,0.7081696026,0.7081969944,0.7084698671,0.7110988334,0.7305483404],
+[0.5683237441,0.5683283715,0.5683704241,0.5687895314,0.572844741,0.6038183395],
+[0.8516503051,0.8516522117,0.851669536,0.8518419836,0.8534912479,0.8651175884],
+[0.9822911373,0.9822882978,0.9822625057,0.9820066419,0.9796365412,0.9659914821],
+[0.6397346524,0.6397377483,0.6397658832,0.6400463135,0.642762524,0.6636528359],
+[0.4626568106,0.4626604762,0.4626937916,0.4630260636,0.4662638988,0.4923922136],
+[0.8608866709,0.8608888493,0.8609086439,0.8611057295,0.8629949015,0.8764727318],
+[1.011883721,1.011883026,1.011876712,1.011813679,1.011193882,1.00593862],
+[0.5356660608,0.5356684117,0.5356897791,0.5359029867,0.5379898241,0.5553552708],
+[0.8220601084,0.8220611397,0.8220705129,0.8221640608,0.8230815264,0.8307811617],
+[0.9021067455,0.9021070138,0.9021094524,0.9021337946,0.902372883,0.9044089172],
+[0.959541923,0.9595410967,0.9595335874,0.9594587551,0.9587354524,0.9532991817],
+[0.8654152293,0.8654156356,0.8654193282,0.8654561835,0.8658178576,0.8688688122],
+[0.6961824408,0.696184029,0.6961984649,0.6963425948,0.6977613864,0.7100479491],
+[0.8880307402,0.8880311113,0.8880344845,0.8880681561,0.8883989692,0.8912209282],
+[1.013743926,1.01374165,1.013720967,1.013514912,1.011528869,0.9968524501],
+[0.7693459107,0.7693466983,0.7693538575,0.7694253299,0.770128375,0.7761802898],
+[0.6267183027,0.6267199881,0.6267353079,0.6268882897,0.6283968684,0.6416647618],
+[0.8869087354,0.886909155,0.8869129688,0.886951039,0.8873251398,0.8905209736],
+[1.0476222,1.047619415,1.047594109,1.047341953,1.044906852,1.026666739],
+[0.7079903178,0.7079912734,0.707999959,0.7080866845,0.7089411378,0.7163984043],
+[0.5143694256,0.5143709846,0.5143851553,0.5145266999,0.5159261432,0.5285254783],
+[0.9017855915,0.9017860816,0.901790536,0.9018350023,0.9022720081,0.9060079175],
+[1.103289164,1.103286928,1.103266609,1.103063882,1.101081613,1.084824145],
+[0.5971711942,0.5971722105,0.5971814483,0.5972737209,0.5981860119,0.6063946924]
+];
+function bracket(grid,x){
+ let j=0;
+ while(j<grid.length-2&&x>grid[j+1])j++;
+ const clipped=Math.min(grid[j+1],Math.max(grid[j],x));
+ return {j,f:Math.log(clipped/grid[j])/Math.log(grid[j+1]/grid[j]),clipped};
+}
+const mix=(a,b,t)=>a+(b-a)*t;
+function correction(screen,nd,negative,positive){
+ const s=bracket(screenGrid,screen),d=bracket(donorGrid,nd);
+ const count=positive+negative,a=bracket(ionGrid,count);
+ function factor(hole){
+   if(!count)return 1;
+   function side(index){
+     const row=factors[index];
+     return mix(row[a.j],row[a.j+1],a.f);
+   }
+   function carrier(i,j){
+     const k=4*(i*screenGrid.length+j)+hole*2;
+     return mix(side(k),side(k+1),positive/count);
+   }
+   const at=i=>mix(carrier(i,s.j),carrier(i,s.j+1),s.f);
+   return mix(at(d.j),at(d.j+1),d.f);
+ }
+ return {factorN:factor(0),factorP:factor(1),waveScreen_cm3:s.clipped,
+   waveExtrapolated:s.clipped!==screen||d.clipped!==nd||(count>0&&a.clipped!==count)};
+}
+
+function create(raw={}){
+ validate(raw,[...Object.keys(defaults),"vohDonorN_cm2","vohDonorP_cm2"]);
+ const c={...defaults,...raw};
+ for(const [k,v] of Object.entries(c)){
+   if(k.endsWith("_cm2"))range(v,1e-30,1e-8,k);
+   else if(k.endsWith("_eV"))range(v,.01,.55,k);
+   else if(k.startsWith("mu"))range(v,1e-6,1e6,k);
+   else range(v,0,1e21,k);
+ }
+ const {n_cm3:n,p_cm3:p,nd_cm3:nd}=c;
+ const vo=occupation(n,p,[[-c.voAcceptor_eV,c.voN_cm2,c.voP_cm2]]);
+ const voh=occupation(n,p,[
+   [c.vohDonor_eV,c.vohDonorN_cm2??c.vohN_cm2,c.vohDonorP_cm2??c.vohP_cm2],
+   [-c.vohAcceptor_eV,c.vohN_cm2,c.vohP_cm2]
+ ]);
+ const tab=kinetic??=transport();
+ const inv=ions=>tab.excessInverse(n,p,nd,ions);
+ const diagnostics=tab.diagnostics(n,p);
+ function evaluate(input={}){
+   validate(input,["vo","voh","vo2","voh2"]);
+   const values={vo:0,voh:0,vo2:0,voh2:0,...input};
+   for(const [k,v] of Object.entries(values))range(v,0,1e21,k);
+   const A=values.vo,H=values.voh,products=values.vo2+values.voh2;
+   const voNeg=A*vo.negative,vohNeg=H*voh.negative,positive=H*voh.positive;
+   const negative=voNeg+vohNeg,charged=positive+negative;
+   const activeNeutral=Math.max(0,A-voNeg)+Math.max(0,H-(vohNeg+positive));
+   const neutral=activeNeutral+products,base=inv(charged);
+   // Symmetric allocation: average the two insertion orders. This
+   // remains additive in inverse mobility in the presence of cross terms.
+   const onlyA=inv(voNeg),onlyH=inv(vohNeg+positive);
+   const voInvN=(onlyA.invN+base.invN-onlyH.invN)/2;
+   const voInvP=(onlyA.invP+base.invP-onlyH.invP)/2;
+   const muN=d=>c.muN/(1+c.muN*d),muP=d=>c.muP/(1+c.muP*d);
+   const extra=(count,options)=>tab.neutralInverse(n,p,nd+charged,count,options);
+   const unitary=extra(neutral,{model:"unitary"});
+   const contact=extra(neutral,vacancy),active=extra(activeNeutral,vacancy);
+   const wave=correction(n+p,nd,negative,positive);
+   return {
+     muN:muN(base.invN),muP:muP(base.invP),
+     waveN:muN(base.invN*wave.factorN),waveP:muP(base.invP*wave.factorP),
+     waveScreen_cm3:wave.waveScreen_cm3,waveExtrapolated:wave.waveExtrapolated,
+     unitaryN:muN(base.invN+unitary.invN),unitaryP:muP(base.invP+unitary.invP),
+     contactN:muN(base.invN+contact.invN),contactP:muP(base.invP+contact.invP),
+     activeN:muN(base.invN+active.invN),activeP:muP(base.invP+active.invP),
+     charged_cm3:charged,neutral_cm3:neutral,negative_cm3:negative,positive_cm3:positive,
+     voCharged_cm3:voNeg,vohCharged_cm3:vohNeg+positive,productNeutral_cm3:products,
+     voLoss_s1:A*vo.loss,vohLoss_s1:H*voh.loss,voInvN,voInvP,
+     vohInvN:base.invN-voInvN,vohInvP:base.invP-voInvP,
+     screenClamped:diagnostics.screenClamped,degenerate:diagnostics.degenerate
+   };
+ }
+ evaluate.step=time_ns=>chargeStep(vo,voh,time_ns);
+ return evaluate;
+}
+module.exports={create,defaults,correction};
