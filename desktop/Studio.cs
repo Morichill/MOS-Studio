@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using System.Reflection;
-[assembly: AssemblyVersion("2.19.0.0")]
+[assembly: AssemblyVersion("2.20.0.0")]
 [assembly: AssemblyTitle("MOS Studio · Wang")]
 [assembly: AssemblyProduct("MOS Studio")]
 [assembly: AssemblyCompany("Morichill")]
@@ -164,14 +164,17 @@ sealed class Studio:Form {
         b.Cursor=Cursors.Hand;b.Click+=click;parent.Controls.Add(b);
     }
     public Studio(){
-        Text="MOS Studio 2.19   /   Объёмный кремний";
+        Text="MOS Studio 2.20   /   Объёмный кремний";
         Font=Regular;BackColor=Paper;ForeColor=Ink;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(1160,722);MinimumSize=new Size(Width,745);
         var header=new Panel{BackColor=Ink,Height=68,Width=1160,Dock=DockStyle.Top};
         Controls.Add(header);
         TextAt(header,"MOS Studio",24,9,175,46,Title,Color.White);
-        TextAt(header,"КРЕМНИЙ    /    1550 нм    /    NA 0,85",212,12,356,44,Regular,Color.FromArgb(170,215,212));
+        TextAt(header,"КРЕМНИЙ    /    1550 нм    /    NA 0,85",197,12,263,44,Regular,Color.FromArgb(170,215,212));
+        ActionButton(header,new Button(),"IGBT  ·  μ",466,16,117,delegate{
+            using(var power=new PowerLab()){power.ShowDialog(this);}
+        });
         ActionButton(header,new Button(),"Монте-Карло",597,16,170,delegate{
             using(var emc=new EmcLab()){emc.ShowDialog(this);}
         });
@@ -459,6 +462,14 @@ sealed class Studio:Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try{
+            if(args.Length==1&&args[0]=="--igbt"){
+                using(var lab=new PowerLab())Application.Run(lab);
+                return 0;
+            }
+            if(args.Length==2&&args[0]=="--verify-igbt"){
+                using(var lab=new PowerLab())lab.Verify(args[1]);
+                return 0;
+            }
             if(args.Length==1&&args[0]=="--emc"){
                 using(var lab=new EmcLab())Application.Run(lab);
                 return 0;

@@ -1,6 +1,6 @@
 # MOS Studio 2.19.0
 
-[Установщик Windows](../downloads/MOS-Studio-2.19.0.msi) · [Переносимая сборка](../downloads/MOS-Studio-2.19.0-win.zip) · [SHA-256](../downloads/SHA256SUMS.txt) · [Руководство](EMC-2.19.md) · [Статья](EMC-2.19.pdf) · [Краткий доклад](Brief-2.19.pdf)
+[Установщик Windows](../downloads/MOS-Studio-2.19.0.msi) · [Переносимая сборка](../downloads/MOS-Studio-2.19.0-win.zip) · [SHA-256](../downloads/SHA256SUMS-2.19.0.txt) · [Руководство](EMC-2.19.md) · [Статья](EMC-2.19.pdf) · [Краткий доклад](Brief-2.19.pdf)
 
 ## Зачем обновляться
 

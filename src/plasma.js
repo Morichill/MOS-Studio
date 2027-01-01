@@ -5,7 +5,7 @@
 "use strict";
 const L=root.Laser||require("./physics.js"),{q,kB,vec}=L;
 const scale=1e15,Q=q*scale;
-function base(p,g,profile,after=false){
+function base(p,g,profile,after=false,transport=null){
  const z=Array.from(g.x,(_,i)=>i).filter(i=>g.x[i]*1e6>=p.driftStart).sort((a,b)=>g.x[a]-g.x[b]);
  const n=z.length,m=n-1,theta=kB*p.T0/q;
  if(n<3)throw Error("Недостаточно слоёв в базе.");
@@ -14,7 +14,10 @@ function base(p,g,profile,after=false){
  for(let i=0;i<n;i++){
    const k=z[i],Nt=profile[k],f=1/(1+Nt/p.scatter);
    fs[i]=g.x[k]*1e6>=start?1:0;dx[i]=g.dz[k]*100;don[i]=(fs[i]?p.fsDoping:p.ND)/scale;
-   mn[i]=p.bulkMu*f*(fs[i]?p.fsMob:1);mp[i]=p.bulkMup*f*(fs[i]?p.fsMob:1);
+   const factor=fs[i]?p.fsMob:1;
+   mn[i]=p.bulkMu*factor*(transport?transport.n[k]:f);
+   mp[i]=p.bulkMup*factor*(transport?transport.p[k]:f);
+   if(!(mn[i]>0&&mp[i]>0&&Number.isFinite(mn[i]+mp[i])))throw Error("Некорректная подвижность в базе.");
    rate[i]=1e9/(fs[i]&&p.fsTau>0?p.fsTau:p.tau);
    const pos=g.x[k]*1e6;
    if(after&&p.damage==="addedRate"&&pos>=p.layerStart&&pos<p.layerStart+p.layerThickness)extra[i]=p.layerRate;
@@ -109,23 +112,24 @@ function base(p,g,profile,after=false){
    }
    return {x,flux:Array.from(flux),rec:Array.from(rec),iter,err,vd:vD,vf:vF,v:vD+vF,ohmic,loss,front:flux[0],inj:flux[n],Q:sheet(x),lowFraction:thin/len,maxField,J};
  }
- function turnOff(v){
+ function turnOff(v,growth=null){
+  const steps=growth===null?415:4096;
   let x=v.x,t=0,h=Math.min(1e-9,p.tau*1e-11,v.Q/(v.inj||1)*.025);
   let collected=0,lost=0,t10=null,maxResidual=0;
   const data=[];
-  for(let i=0;i<415;i++){
+  for(let i=0;i<steps;i++){
     const u=sheet(x),I=Q*(x[0]*S+x[m]*Sc),fraction=u/v.Q;
     if(fraction<=.1&&t10===null){
       const last=data.at(-1);
       t10=last.t+(1e9*t-last.t)*(last.fraction-.1)/(last.fraction-fraction);
     }
     data.push({t:t*1e9,Q:u*1e6,I,fraction});
-    if(fraction<1e-7||i===414)break;
+    if(fraction<1e-7||i===steps-1)break;
     const next=solve(0,x,h);
     maxResidual=Math.max(maxResidual,next.err);
     x=next.x;t+=h;
     collected+=h*Q*(S*x[0]+Sc*x[m]);lost+=h*rec.reduce((s,v)=>s+v,0);
-    h*=1+[.105,.065,.042][p.quality-1];
+    h*=1+(growth??[.105,.065,.042][p.quality-1]);
   }
   return {data,t10,collected:collected/v.Q,rec:lost/v.Q,maxResidual,err:Math.abs(1-(collected+lost)/v.Q-data.at(-1).fraction)};
  }

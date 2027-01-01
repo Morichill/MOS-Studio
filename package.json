@@ -1,6 +1,6 @@
 {
   "name": "mos-studio",
-  "version": "2.19.0",
+  "version": "2.20.0",
   "private": true,
   "description": "Offline laser response experiments on bulk and SOI nMOS/pMOS, HEMT and IGBT devices",
   "license": "UNLICENSED",
@@ -10,6 +10,9 @@
   "scripts": {
     "build": "node tools/build.cjs && node tools/bundle-console.cjs",
     "build:desktop": "powershell.exe -NoProfile -File desktop/build.ps1",
+    "study:igbt": "node tools/study40.cjs && node tools/limits40.cjs && node tools/gate40.cjs && node tools/bulk40.cjs",
+    "test:power": "powershell.exe -NoProfile -File tests/power-native.ps1",
+    "test:igbt": "node --test tests/*40.test.cjs",
     "study:field": "node tools/march.cjs && node tools/march.cjs --collect",
     "study:incubation": "node tools/exposure34.cjs && node tools/collect34.cjs",
     "study:emc": "node tools/study38.cjs && node tools/collect38.cjs && node tools/body38.cjs && node tools/free38.cjs && node tools/diagnose38.cjs && node tools/maps38.cjs",
@@ -37,7 +40,7 @@
     "study:kinetic": "node tools/study25.cjs",
     "study:front": "node tools/study24.cjs",
     "study:pair": "node tools/study23.cjs",
-    "docs": "node tools/paper.cjs && node tools/tutorial.cjs && python tools/report39.py --merge && python tools/brief39.py",
+    "docs": "node tools/paper.cjs && node tools/tutorial.cjs && python tools/report39.py --merge && python tools/brief39.py && python tools/report40.py",
     "docs:browser": "node tools/paper.cjs && node tools/tutorial.cjs && node tools/print.cjs",
     "msi": "powershell.exe -NoProfile -File installer/build.ps1",
     "test:msi": "powershell.exe -NoProfile -File tests/installer.ps1"

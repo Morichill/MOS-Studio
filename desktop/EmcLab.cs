@@ -71,7 +71,7 @@ sealed partial class EmcLab : Form {
     const AnchorStyles BR=AnchorStyles.Bottom|AnchorStyles.Right;
     const AnchorStyles TR=AnchorStyles.Top|AnchorStyles.Right;
     public EmcLab(){
-        Text="MOS Studio 2.19    /    Ансамблевый метод Монте-Карло";
+        Text="MOS Studio 2.20    /    Ансамблевый метод Монте-Карло";
         StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.None;
         BackColor=MosPlot.Paper;ForeColor=ink;Font=regular;ClientSize=new Size(1192,748);MinimumSize=Size;
         var top=new Panel{Height=63,BackColor=ink,Dock=DockStyle.Top};Controls.Add(top);

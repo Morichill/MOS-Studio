@@ -51,7 +51,7 @@ function strongStudyPanel(make){
        gridR:v.gridR,gridT:v.gridT,gridZ:v.gridZ,opticalTicks:v.opticalTicks,pumpDiffraction:v.substeps,
        energy:v.A_nJ,energyB:v.B_nJ,delayB:v.delay_ps,pumpSpan:v.name==="window"?19.2:9.6};
      L.validate(params);
-     exportBlob("Wang-"+v.name+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.19",params},null,2),"application/json");
+     exportBlob("Wang-"+v.name+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.20",params},null,2),"application/json");
    };
    if(series.length>1){
      const key=span?"order":"delay_ps",axis=span?"№ опыта":"Задержка, пс";

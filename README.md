@@ -1,13 +1,30 @@
 # MOS Studio
 
 [![Проверка Windows](https://github.com/Morichill/MOS-Studio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Morichill/MOS-Studio/actions/workflows/ci.yml)
-[![Версия](https://img.shields.io/badge/version-2.19.0-006f65)](https://github.com/Morichill/MOS-Studio/tree/v2.19.0)
+[![Версия](https://img.shields.io/badge/version-2.20.0-006f65)](https://github.com/Morichill/MOS-Studio/tree/v2.20.0)
 [![Расчёты](https://img.shields.io/badge/CPU-FP64-28548c)](src/drift.js)
 [![GPU](https://img.shields.io/badge/OpenCL-optional-28548c)](tools/wang_scan.py)
 
 **Исследование лазерного воздействия на кремний и полупроводниковые приборы.** Программа рассчитывает распространение двух импульсов, генерацию носителей, перенос энергии, фазовые переходы, фототок и изменение ВАХ. Интерфейс Windows работает без браузера, сервера и доступа к сети.
 
-[**Установщик Windows**](https://github.com/Morichill/MOS-Studio/raw/v2.19.0/downloads/MOS-Studio-2.19.0.msi) · [**Переносимая сборка**](https://github.com/Morichill/MOS-Studio/raw/v2.19.0/downloads/MOS-Studio-2.19.0-win.zip) · [SHA-256](downloads/SHA256SUMS.txt) · [**Исследование Wang**](docs/Wang-2.16.pdf) · [Полный отчёт](docs/Physics.pdf) · [Данные](data/README.md)
+[**Установщик Windows**](https://github.com/Morichill/MOS-Studio/raw/v2.20.0/downloads/MOS-Studio-2.20.0.msi) · [**Переносимая сборка**](https://github.com/Morichill/MOS-Studio/raw/v2.20.0/downloads/MOS-Studio-2.20.0-win.zip) · [SHA-256](downloads/SHA256SUMS.txt) · [**Исследование Wang**](docs/Wang-2.16.pdf) · [Полный отчёт](docs/Physics.pdf) · [Данные](data/README.md)
+
+## IGBT · подвижность в канале и базе
+
+[**Статья с расчётами и графиками**](docs/IGBT-2.20.pdf) · [Руководство](docs/IGBT-2.20.md) · [Монте-Карло в Si](docs/Bulk-2.20.md) · [Контроль заряда в МОП](docs/Gate-2.20.md) · [Изменения 2.20](docs/Release-2.20.md)
+
+![Сравнение механизмов после изменения двух слоёв в кремниевом IGBT](docs/figures/v40/igbt.png)
+
+Откройте **MOS Studio - IGBT** или запустите `.\MOS-Studio.exe --igbt`. Для встроенных графиков достаточно Windows. Собственные расчёты требуют Node.js 22 или новее. Режим **Оба слоя** объединяет слой 18 нм у затвора и слой на глубине 150 мкм в базе. Нажмите **Рассчитать на CPU**, затем выберите **Сравнение механизмов**.
+
+При 100 А/см² в исходной модели получается 3,8401 В. Если только добавить центры рассеяния и захвата, напряжение возрастает до **3,9884 В**. При заданном ослаблении фонового рассеяния в обеих областях оно снижается до **3,8299 В**. Для возврата к исходному напряжению нужна подвижность канала около 447 см²/(В·с). Повышение сечения захвата на 10 % устраняет расчётный выигрыш.
+
+**Предел вывода.** Рост подвижности предполагает ослабление исходного рассеяния. Его связь с режимом лазера требует измерений. Для проверки доступны [2310 вариантов положения и активности центров](data/README.md), [352 ветви ансамблевого расчёта](data/bulkMembers40.csv) и [180 расчётов МОП-структуры](data/gate40.csv). Отдельно проверены объёмный кремний и КНИ. Блокирующее напряжение и энергия выключения IGBT в этой модели не рассчитываются.
+
+```powershell
+node MOS-Solve.cjs igbt examples/joint40.json output/joint
+node MOS-Solve.cjs igbt-scan examples/scan40.json output/series
+```
 
 ## Фотоотклик короткого канала · версия 2.19
 
@@ -58,7 +75,7 @@ node MOS-Solve.cjs decay examples/decay39.json output/decay examples/decay39.csv
 
 ### Запуск без браузера
 
-1. Установите [MSI](https://github.com/Morichill/MOS-Studio/raw/v2.19.0/downloads/MOS-Studio-2.19.0.msi) или распакуйте весь [ZIP](https://github.com/Morichill/MOS-Studio/raw/v2.19.0/downloads/MOS-Studio-2.19.0-win.zip). Откройте **MOS Studio - EMC** из меню «Пуск» или выполните `.\MOS-Studio.exe --emc`. Готовые графики встроены в EXE.
+1. Установите [MSI](https://github.com/Morichill/MOS-Studio/raw/v2.20.0/downloads/MOS-Studio-2.20.0.msi) или распакуйте весь [ZIP](https://github.com/Morichill/MOS-Studio/raw/v2.20.0/downloads/MOS-Studio-2.20.0-win.zip). Откройте **MOS Studio - EMC** из меню «Пуск» или выполните `.\MOS-Studio.exe --emc`. Готовые графики встроены в EXE.
 2. Для первого опыта выберите **Teng · пик тока истока**. Измените напряжение затвора с 0 до 1 В, затем сравните **площадь за 30 пс** и **заряд до 10 нс**. В режиме **Борздов · 532 нм** доступен второй пример для прозрачного затвора.
 3. Для пересчёта установите Node.js 22 или новее. Нажмите **Взять выбранные напряжения**, укажите число повторов и потоков CPU на вкладке **Серии**. Введите время снимка, например 0,1 пс, и нажмите **Рассчитать на CPU**. Зависимости npm и соединение с сетью не требуются.
 
@@ -396,7 +413,7 @@ python tools/spatial_scan.py --backend verify
 ./tests/installer.ps1
 ```
 
-Сценарий собирает MSI и переносимый ZIP из общего списка файлов и записывает SHA-256 обоих пакетов. При наличии WiX 3 можно передать локальный путь через `-WixDir`. MSI без цифровой подписи устанавливается для текущего пользователя в `%LOCALAPPDATA%\MOS Studio`. Проверка реально устанавливает и удаляет программу в профиле без ранее установленной версии. Сравните результат `Get-FileHash downloads/MOS-Studio-2.19.0.msi -Algorithm SHA256` с [опубликованной суммой](downloads/SHA256SUMS.txt).
+Сценарий собирает MSI и переносимый ZIP из общего списка файлов и записывает SHA-256 обоих пакетов. При наличии WiX 3 можно передать локальный путь через `-WixDir`. MSI без цифровой подписи устанавливается для текущего пользователя в `%LOCALAPPDATA%\MOS Studio`. Проверка реально устанавливает и удаляет программу в профиле без ранее установленной версии. Сравните результат `Get-FileHash downloads/MOS-Studio-2.20.0.msi -Algorithm SHA256` с [опубликованной суммой](downloads/SHA256SUMS.txt).
 </details>
 
 [Исходный код](src/) · [Окно Windows](desktop/) · [Сценарии](tools/) · [Тесты](tests/) · [Наборы параметров](examples/) · [Старые опыты](docs/Experiments.md) · [Правила разработки](CONTRIBUTING.md)
