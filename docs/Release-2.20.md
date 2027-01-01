@@ -1,6 +1,6 @@
 # MOS Studio 2.20.0
 
-[MSI](../downloads/MOS-Studio-2.20.0.msi) · [ZIP](../downloads/MOS-Studio-2.20.0-win.zip) · [SHA-256](../downloads/SHA256SUMS.txt) · [Статья](IGBT-2.20.pdf) · [Руководство](IGBT-2.20.md)
+[MSI](../downloads/MOS-Studio-2.20.0.msi) · [ZIP](../downloads/MOS-Studio-2.20.0-win.zip) · [SHA-256](../downloads/SHA256SUMS-2.20.0.txt) · [Статья](IGBT-2.20.pdf) · [Руководство](IGBT-2.20.md)
 
 ## Два слоя в кремниевом IGBT
 

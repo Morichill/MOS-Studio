@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MOS Studio 2.20 · Лазер и полупроводники</title><style>*{box-sizing:border-box}
+<title>MOS Studio 2.21 · Лазер и полупроводники</title><style>*{box-sizing:border-box}
 :root{--ink:#172e42;--dim:#586e81;--border:#dce4ec;--line:#e6ecf2;--teal:#007e72;--blue:#316bc8;--orange:#c16a16;--paper:#f3f6f9;--pale:#e7f6f1;--mono:"Cascadia Mono",Consolas,monospace;font:14px/1.48 "Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper)}
 body,h1,h2,h3,p{margin:0}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button,select,.field{border:1px solid #d5dfe8;background:white;border-radius:7px;min-height:34px;transition:background .12s,border-color .12s}
 button{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:6px 12px;font-size:13px;font-weight:550;white-space:nowrap}button:hover{background:#f2f7fa;border-color:#a8becc}button:active{background:#e5efef}
@@ -191,10 +191,10 @@ nav{gap:clamp(7px,1.14vw,19px)}nav button{white-space:nowrap;flex-shrink:0}
 </head>
 <body>
 <header>
- <div class="brand"><svg viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="#132f46"/><path d="M5 10Q19 27 35 10M5 30Q19 13 35 30" stroke="#52dbc2" fill="none" stroke-width="2.3"/><path d="M4 20H36" stroke="#e0fff8" stroke-width="1.8"/><circle cx="20" cy="20" r="3" fill="#ffd46a"/></svg>MOS <b>Studio</b><small>2.20</small></div>
+ <div class="brand"><svg viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="#132f46"/><path d="M5 10Q19 27 35 10M5 30Q19 13 35 30" stroke="#52dbc2" fill="none" stroke-width="2.3"/><path d="M4 20H36" stroke="#e0fff8" stroke-width="1.8"/><circle cx="20" cy="20" r="3" fill="#ffd46a"/></svg>MOS <b>Studio</b><small>2.21</small></div>
  <div class="selectDevice"><select id="device" aria-label="Прибор"></select></div>
  <div class="tools">
-  <button id="open" data-i="folder" title="Открыть файл MOS Studio 2.20">Открыть</button><button id="save" data-i="save">Сохранить</button>
+  <button id="open" data-i="folder" title="Открыть файл MOS Studio 2.21">Открыть</button><button id="save" data-i="save">Сохранить</button>
   <a href="docs/Tutorial.pdf" target="_blank" title="Учебник по работе с MOS Studio 2">Учебник</a>
   <a href="docs/Physics.pdf" target="_blank">Отчёт</a>
   <button class="square" id="help" title="Быстрая справка" aria-label="Справка" data-i="help"></button>
@@ -237,7 +237,7 @@ nav{gap:clamp(7px,1.14vw,19px)}nav button{white-space:nowrap;flex-shrink:0}
   <div id="messages" role="status"></div>
   <div id="metrics"></div>
   <div id="panel" aria-live="polite"></div>
-  <footer><span>MOS Studio 2.20 &nbsp; / &nbsp; <a href="legacy/MOS-Studio.html" target="_blank">КНИ и перенос вдоль канала · 1.0</a></span><span id="state"></span></footer>
+  <footer><span>MOS Studio 2.21 &nbsp; / &nbsp; <a href="legacy/MOS-Studio.html" target="_blank">КНИ и перенос вдоль канала · 1.0</a></span><span id="state"></span></footer>
  </div>
 </main></div>
 <dialog id="dialog"><div class="dhead"><h2 id="modalTitle"></h2><button class="square" id="close" aria-label="Закрыть" data-i="x"></button></div><div id="modalBody"></div></dialog>
@@ -657,8 +657,9 @@ const limits={
 };
 const enums={pumpLaunch:["focus","surface"],epLaw:["fixed","density"],emWave:["two","linear","forward","iterated","causal"],frontModel:["off","reflect","heat","coupled","kinetic"],meltOptics:["solid","liquid"],pairLaw:["wang","abc"],propagation:["rays","wave"],mosModel:["compact","poisson"],bodyMode:["tied","floating"],recombBase:["srh","abc"],solver:["classic","fv"],type:Object.keys(devices),shape:["gauss","ring","super","flat","inverse"],pulse:["gauss","sech","rect","double","satellite","pair"],
  input:["energy","peak","average","fluence"],stack:["soi","bulk"],focusMode:["waist","na"],damage:["off","yield","dose","thermal","manual","measured","addedRate"],source:["front","back"]};
-function validate(p){
- for(const [k,[a,b]] of Object.entries(limits)){
+function validate(p,planeBenchmark=false){
+ for(const [k,[a,limit]] of Object.entries(limits)){
+  const b=planeBenchmark===true&&k==="width"?30000:limit;
   if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||(["pulses","quality","order","gridZ","gridR","gridT","opticalTicks","pumpDiffraction"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" ∈ ["+a+" … "+b+"]");
  }
  for(const [k,keys] of Object.entries(enums))if(!keys.includes(p[k]))throw Error("Неизвестный параметр "+k);
@@ -825,6 +826,7 @@ function mesh(p,b,marks){
    const count=Math.ceil((hi-lo)*32*factor);
    for(let j=1;j<count;j++)cuts.push(swap(z+b2.zr*Math.tan(lo+(hi-lo)*j/count)));
  }
+ if(marks?.annealCuts)for(const u of marks.annealCuts)cuts.push(u*1e-6);
  let Z=gridFromMetric(depth,Math.round((b2?140:104)*factor),features,cuts.map(swap));
  const kinetic=b2&&p.frontModel==="kinetic";
  const pump=kinetic&&p.emWave==="causal"?root.CausalPump.layout(p,b,Z,marks):null;
@@ -840,13 +842,15 @@ function mesh(p,b,marks){
    }
    Z=Float64Array.from(nested);
  }
- const radialFactor=kinetic?p.gridR:1;
+ const radialFactor=kinetic?p.gridR:marks?.annealRadial??1;
  const fullRadial=pump&&p.fullPump?root.CausalPump.fullRings(p,b):null;
  const fullR=fullRadial?.edges;
- const nz=Z.length-1, nr=fullR?fullR.length-1:Math.round((p.propagation==="wave"?62:44)*factor)*radialFactor, rays=Math.round((p.propagation==="wave"?70:44)*factor)*radialFactor;
+ const plane=marks?.annealPlane===true;
+ const nz=Z.length-1, nr=plane?1:fullR?fullR.length-1:Math.round((p.propagation==="wave"?62:44)*factor)*radialFactor;
+ const rays=plane?1:Math.round((p.propagation==="wave"?70:44)*factor)*radialFactor;
  if(pump)root.CausalPump.guardQueue(pump,nr,p.vectorPump);
  const maxW=Math.max(b.radius(0),b.radius(depth),b2?.radius(0)||0,b2?.radius(depth)||0);
- const rmax=fullR?fullR.at(-1):pump?p.pumpRadius*1e-6:Math.max(b.uMax*maxW*1.001,4*Math.max(b.waist,b2?.waist||0),Math.sqrt(4*p.K/(p.Cvol*1e6)*(p.tail+2*b.extent*p.width)*1e-12)*2);
+ const rmax=plane?b.waist/Math.SQRT2:fullR?fullR.at(-1):pump?p.pumpRadius*1e-6:Math.max(b.uMax*maxW*1.001,4*Math.max(b.waist,b2?.waist||0),Math.sqrt(4*p.K/(p.Cvol*1e6)*(p.tail+2*b.extent*p.width)*1e-12)*2);
  const R=vec(nr+1),area=vec(nr),radius=vec(nr),fraction=vec(nr);
  const shape=Math.asinh(rmax/(Math.min(b.waist,b2?.waist??Infinity)*1.2));
  const aperture=p.activeR*1e-6,off=p.offset*1e-6;
@@ -894,7 +898,7 @@ function radialWeights(g,b,p){
 function rayGeometry(g,b,p){
  const {nr,nz,rays,R,z}=g,du=b.uMax/rays,prob=radialWeights(g,b,p),layers=[];
  for(let i=0;i<nz;i++){
-   const w=b.radius(z[i])*du,links=[],starts=new Int32Array(rays+1),area=vec(rays);
+   const w=nr===1?R[1]:b.radius(z[i])*du,links=[],starts=new Int32Array(rays+1),area=vec(rays);
    let j=0;
    for(let a=0;a<rays;a++){
      const ri=a*w,ro=(a+1)*w;
@@ -919,9 +923,9 @@ function attenuation(I,a,b,d){
  const linear=I*u*(y<1e-6?1-y/2+y*y/3:Math.log1p(y)/y);
  return [I-removed,Math.min(removed,linear),Math.max(0,removed-linear)];
 }
-function timeline(p,b){
+function timeline(p,b,resolution=1){
  if(b.pair)return root.PulsePair.timeline(p,b);
- const extent=b.extent*p.width,end=extent+p.tail,scale=[.6,1,1.8][p.quality-1];
+ const extent=b.extent*p.width,end=extent+p.tail,scale=resolution*[.6,1,1.8][p.quality-1];
  const t0=p.pulse==="rect"?-2*extent:-extent;
  const set=new Set([t0,-extent,0,extent,end]);
  if(p.delay>=t0&&p.delay<=end)set.add(p.delay);
@@ -1047,13 +1051,16 @@ function peakZone(g,data){
  for(let i=0;i<g.nz;i++){const weight=data[i*g.nr+ir]*g.dz[i];total+=weight;mom+=weight*g.z[i]}
  return {peak,z:g.z[iz]*1e6,r:g.radius[ir]*1e6,from:g.Z[a]*1e6,to:g.Z[b+1]*1e6,span:(g.Z[b+1]-g.Z[a])*1e6,centroid:mom/total*1e6,index:ix};
 }
-function simulate(p,marks,progress){
- validate(p);
- const b=beam(p),g=mesh(p,b,marks),geometry=b.pair?{}:rayGeometry(g,b,p),time=timeline(p,b);
+function simulate(p,marks,progress,solidFactory=null){
+ if(marks?.annealPlane&&(!solidFactory||p.propagation!=="rays"))throw Error("Плоская волна доступна только в проверке нагрева.");
+ validate(p,marks?.annealPlane===true);
+ const b=beam(p),g=mesh(p,b,marks),geometry=b.pair?{}:rayGeometry(g,b,p),time=timeline(p,b,marks?.annealTime);
  const {pulse,ts,integral}=time,dual=b.pair?(g.pump?root.CausalPump.make(p,b,g,time):root.PulsePair.make(p,b,g,time)):null;
  const wang=dual&&p.pairLaw==="wang";
  const {nr,nz,k,rays,dz,volume,cv}=g, {layers,prob}=geometry;
  const pairOp=operator(g,false,p),heatOp=operator(g,true,p);
+ if(solidFactory&&(dual||p.type!=="igbt"||p.heatSink!==0))throw Error("Тепловой расчёт пассивации требует одиночного импульса в Si без внешнего стока.");
+ const solid=solidFactory?.(p,b,g,time,heatOp);
  const thermal=dual&&["heat","coupled","kinetic"].includes(p.frontModel)?root.SiFront.thermal(p,g,heatOp):null;
  const kinetic=thermal&&p.frontModel==="kinetic"?root.Kinetics.bath(p,g,thermal):null;
  const recorder=kinetic&&!g.pump?root.Kinetics.recorder(p,b,g):null;
@@ -1062,6 +1069,7 @@ function simulate(p,marks,progress){
  const coeffB=p.B*1e-6, coeffC=p.auger*1e-12, A=1/(p.tau*1e-9),cool=p.ep*1e-12;
  const Eg=b.alpha>0?Math.min(b.photon,b.m.gap*q):b.m.gap*q,signal=[],EA=p.activation*q/kB,baseActivation=Math.exp(-EA/p.T0);
  let one=0,two=0,passive=0,transmitted=0,escaped=0,outHeat=0,lossN=0,generated=0;
+ let extraReflection=0;
  const probe=locate(g.Z,p.probeZ*1e-6)*nr+locate(g.R,p.probeR*1e-6);
  const probeIn=p.probeR*1e-6<=g.rmax,initial={t:ts[0],power:0,T:p.T0,Tmax:p.T0,N:0,Nmax:0,Ntotal:0,hot:0,
    Tch:p.T0,ng:0,nsheet:0,filled:0,emitted:0,sink:0,light:0,stored:0,lattice:0};
@@ -1097,8 +1105,20 @@ function simulate(p,marks,progress){
        if(wave)wave.half(i,light);
        const {links,starts,area}=layers[i];
        for(let j=0;j<rays;j++){
-         const P=light[j];if(P<=0)continue;
-         const I=P/area[j],start=starts[j],stop=starts[j+1];
+         let P=light[j];if(P<=0)continue;
+         const start=starts[j],stop=starts[j+1];
+         let band=b.alpha;
+         if(solid?.optics&&g.active[i]){
+           let dT=0;
+           for(let l=start;l<stop;l+=2)dT+=heat[links[l]]*links[l+1];
+           const mult=solid.optics.ratio(300+dT);
+           band*=mult;
+           if(i===0){
+             const r=solid.optics.reflect(300+dT,mult),adjusted=P*(1-r)/(1-b.R);
+             extraReflection+=(P-adjusted)*dt;P=adjusted;
+           }
+         }
+         const I=P/area[j];
          let nBar=0;
          if(wave||p.fca>0||j===0)for(let l=start;l<stop;l+=2)nBar+=n[links[l]]*links[l+1];
          if(j===0&&b.key==="si"&&g.active[i]){
@@ -1106,11 +1126,11 @@ function simulate(p,marks,progress){
            drudePhase+=waveNumber*drudeFactor*nBar*dz[i];
          }
          const parasitic=p.parasitic*100+p.fca*1e-4*nBar;
-         const alpha=g.active[i]?(b.alpha+parasitic):0,beta=g.active[i]?b.beta:0;
+         const alpha=g.active[i]?(band+parasitic):0,beta=g.active[i]?b.beta:0;
          const [exit,lin,tpa]=attenuation(I,alpha,beta,dz[i]);
          if(wave)wave.update(j,exit/I,g.active[i]?waveNumber*dz[i]*(p.kerr*1e-4*(I+exit)/2-drudeFactor*nBar):0);
          light[j]=exit*area[j];
-         const dE=area[j]*dt,eg=alpha>0?lin*dE*b.alpha/alpha:0,ee=tpa*dE,ep=lin*dE-eg;
+         const dE=area[j]*dt,eg=alpha>0?lin*dE*band/alpha:0,ee=tpa*dE,ep=lin*dE-eg;
          one+=eg;two+=ee;passive+=ep;
          const created=(eg+.5*ee)/b.photon,du=(lin+tpa)*dE;
          generated+=created;
@@ -1142,6 +1162,7 @@ function simulate(p,marks,progress){
        const next=hot[a]*e+excitation*hotShare;
        const release=hot[a]+excitation-next+(recombined-rad)*Eg;
        if(thermal)thermal.H[a]+=release;
+       else if(solid)solid.H[a]+=release;
        else heat[a]+=release/cv[iz];
        hot[a]=next;
      }
@@ -1156,7 +1177,8 @@ function simulate(p,marks,progress){
    const change=thermal?thermal.advance(dt,heat,ts[s]):null;
    if(kinetic)Object.assign(change,kinetic.advance(dt,heat));
    recorder?.record(ts[s],n,thermal?.liquid);
-   if(!thermal)transport(heat,g,heatOp,dt,tmp);
+   if(solid)solid.advance(heat,dt,ts[s]);
+   else if(!thermal)transport(heat,g,heatOp,dt,tmp);
    let countA=0,ng=0,Tch=0,nsheet=0,filled=0,TP=0,NP=0,count=0,lattice=0,nonthermal=0;
    for(let i=0;i<nz;i++){
      let ni=0,ti=0,fi=0;
@@ -1170,7 +1192,7 @@ function simulate(p,marks,progress){
        trap[a]+=(capt/rate-trap[a])*(-Math.expm1(-dt*rate));
        if(dual)countA+=dual.tags[a]*volume[a];
        ni+=density*g.fraction[j];ti+=temp*g.fraction[j];fi+=trap[a]*g.fraction[j];
-       count+=density*volume[a];lattice+=thermal?thermal.H[a]*volume[a]:temp*volume[a]*cv[i];nonthermal+=hot[a]*volume[a];
+       count+=density*volume[a];lattice+=thermal?thermal.H[a]*volume[a]:solid?solid.H[a]*volume[a]:temp*volume[a]*cv[i];nonthermal+=hot[a]*volume[a];
        outHeat+=dt*heatOp.sink[i]*temp*cv[i]*volume[a];
      }
      ng+=ni*g.gate[i];Tch+=ti*g.gate[i];filled+=fi*g.gate[i];nsheet+=ni*g.read[i];
@@ -1209,11 +1231,12 @@ function simulate(p,marks,progress){
  const U=one+two+passive,end=signal.at(-1),pair=dual?.finish(),fusion=thermal?.finish();
  const motion=kinetic?.finish(),em=recorder?.run();
  const check={
-   optical:Math.abs(b.eff*b.energy-transmitted-U-(pair?.reflected||0)-(pair?.stored||0)-(pair?.radial||0)-(pair?.upstreamAbs||0))/Math.max(1e-40,b.eff*b.energy),
+   optical:Math.abs(b.eff*b.energy-extraReflection-transmitted-U-(pair?.reflected||0)-(pair?.stored||0)-(pair?.radial||0)-(pair?.upstreamAbs||0))/Math.max(1e-40,b.eff*b.energy),
    thermal:Math.abs(U-(end.stored+end.lattice+end.hot+end.emitted+end.sink)*1e-9)/Math.max(1e-40,U),
    carriers:Math.abs(generated-lossN-end.Ntotal)/Math.max(1,generated)
  };
 
+ if(solid)check.reflected_nJ=1e9*(b.energy*p.trans*b.R+extraReflection);
  if(pair){
    check.armA=pair.A.error;check.armB=pair.B.error;
    check.budgetAB=Math.abs(U-pair.A.absorbed-pair.B.absorbed)/Math.max(U,1e-40);
@@ -2969,8 +2992,8 @@ function base(p,g,profile,after=false,transport=null){
    const k=z[i],Nt=profile[k],f=1/(1+Nt/p.scatter);
    fs[i]=g.x[k]*1e6>=start?1:0;dx[i]=g.dz[k]*100;don[i]=(fs[i]?p.fsDoping:p.ND)/scale;
    const factor=fs[i]?p.fsMob:1;
-   mn[i]=p.bulkMu*factor*(transport?transport.n[k]:f);
-   mp[i]=p.bulkMup*factor*(transport?transport.p[k]:f);
+   mn[i]=p.bulkMu*factor*(transport?.n?transport.n[k]:f);
+   mp[i]=p.bulkMup*factor*(transport?.p?transport.p[k]:f);
    if(!(mn[i]>0&&mp[i]>0&&Number.isFinite(mn[i]+mp[i])))throw Error("Некорректная подвижность в базе.");
    rate[i]=1e9/(fs[i]&&p.fsTau>0?p.fsTau:p.tau);
    const pos=g.x[k]*1e6;
@@ -2983,13 +3006,17 @@ function base(p,g,profile,after=false,transport=null){
  // Lumped excess-carrier high-injection radiation and Auger terms.
  const B=p.recombBase==="abc"?p.B*scale:0,C=p.recombBase==="abc"?p.auger*scale*scale:0;
  const S=p.extract*100,Sc=p.offExtract*100,lambda=p.srhRatio;
+ // Optional local constitutive law. Re-evaluate the coefficients and their
+ // consistent derivatives at every Newton iterate (including line search).
+ const mat=transport?.material?.({indices:z,dx,don,fs,rate,mn,mp,theta,lambda});
  const lo=vec(n),hi=vec(n),diag=vec(n),res=vec(n),delta=vec(n),h=vec(n),trial=vec(n),flux=vec(n+1),rec=vec(n);
  function assemble(x,J,prev,dt){
    const inv=prev?1/dt:0;
+   if(mat)mat.fill(x);
    for(let i=0;i<n;i++){
      const a=x[i],N=don[i],H=N+(1+lambda)*a;
-     rec[i]=Q*dx[i]*a*(rate[i]*(N+a)/H+rad[i]+a*(B+C*a));
-     const dr=rate[i]*(1-lambda*a*(2*N+(1+lambda)*a)/(H*H))+rad[i]+a*(2*B+3*C*a);
+     rec[i]=Q*dx[i]*(mat?mat.reco[i]:a*(rate[i]*(N+a)/H+rad[i]+a*(B+C*a)));
+     const dr=mat?mat.dReco[i]:rate[i]*(1-lambda*a*(2*N+(1+lambda)*a)/(H*H))+rad[i]+a*(2*B+3*C*a);
      diag[i]=Q*dx[i]*(dr+inv);
      res[i]=rec[i]+(prev?Q*dx[i]*inv*(a-prev[i]):0);
    }
@@ -2997,6 +3024,16 @@ function base(p,g,profile,after=false,transport=null){
    diag[0]+=Q*S;res[0]+=flux[0];res[m]-=flux[n];if(prev)diag[m]+=Q*Sc;
    let norm=0;
    for(let i=1;i<n;i++){
+     if(mat){
+       const j=i-1,den=mat.halfDen[j]+mat.halfDen[i];
+       const f=Q*theta*(mat.np[i]-mat.np[j])/den;
+       const Jp=J*mat.fraction[i]+f;
+       const dl=(-Q*theta*mat.dnp[j]-mat.dHalfDen[j]*f)/den;
+       const dr=J*mat.dFraction[i]+(Q*theta*mat.dnp[i]-mat.dHalfDen[i]*f)/den;
+       flux[i]=Jp;res[i]+=Jp;res[j]-=Jp;
+       diag[i]+=dr;diag[j]-=dl;hi[j]=-dr;lo[i]=dl;
+       continue;
+     }
      const j=i-1,a=x[j],b=x[i],B=don[i],A=don[j],den=d0[j]+d0[i]+d1[j]*a+d1[i]*b;
      const f=Q*theta*((b-a)*(b+a+B)+(B-A)*a)/den;
      const t=B+(1+mp[i]/mn[i])*b;
@@ -3058,10 +3095,10 @@ function base(p,g,profile,after=false,transport=null){
    let vD=0,vF=0,ohmic=0,loss=0,thin=0,len=0,maxField=0;
    for(let i=0;i<n;i++){
      const Je=J-.5*(flux[i]+flux[i+1]);
-     const e=Je/(Q*mn[i]*(don[i]+x[i]));
+     const e=Je/(Q*mn[i]*(mat?mat.ne[i]:don[i]+x[i]));
      if(fs[i])vF+=e*dx[i];else{vD+=e*dx[i];len+=dx[i];if(x[i]<don[i])thin+=dx[i]}
      maxField=Math.max(maxField,Math.abs(e));
-     ohmic+=J*dx[i]/(Q*(mn[i]*don[i]+(mn[i]+mp[i])*x[i]));
+     ohmic+=J*dx[i]/(Q*(mat?mn[i]*mat.ne[i]+mp[i]*mat.ph[i]:mn[i]*don[i]+(mn[i]+mp[i])*x[i]));
      loss+=rec[i];
    }
    return {x,flux:Array.from(flux),rec:Array.from(rec),iter,err,vd:vD,vf:vF,v:vD+vF,ohmic,loss,front:flux[0],inj:flux[n],Q:sheet(x),lowFraction:thin/len,maxField,J};
@@ -3087,7 +3124,7 @@ function base(p,g,profile,after=false,transport=null){
   }
   return {data,t10,collected:collected/v.Q,rec:lost/v.Q,maxResidual,err:Math.abs(1-(collected+lost)/v.Q-data.at(-1).fraction)};
  }
- return {at,dx,don,fs,mn,mp,indices:z,turnOff,rad,rate,extra,B,C};
+ return {at,dx,don,fs,mn,mp,indices:z,turnOff,rad,rate,extra,B,C,material:mat};
 }
 // Tabulate the nonlinear base drop once. No scaling of p by J except
 // for the 2.0 data interface, which normalizes the specified test point.
@@ -5780,7 +5817,7 @@ function strongStudyPanel(make){
        gridR:v.gridR,gridT:v.gridT,gridZ:v.gridZ,opticalTicks:v.opticalTicks,pumpDiffraction:v.substeps,
        energy:v.A_nJ,energyB:v.B_nJ,delayB:v.delay_ps,pumpSpan:v.name==="window"?19.2:9.6};
      L.validate(params);
-     exportBlob("Wang-"+v.name+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.20",params},null,2),"application/json");
+     exportBlob("Wang-"+v.name+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.21",params},null,2),"application/json");
    };
    if(series.length>1){
      const key=span?"order":"delay_ps",axis=span?"№ опыта":"Задержка, пс";
@@ -6062,7 +6099,7 @@ function init(){
   draw();
  };
  $("save").onclick=()=>{
-  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.20",params:draft,radiation:radiationSettings},null,2),"application/json")}
+  try{L.validate(draft);exportBlob("MOS2-"+draft.type+".json",JSON.stringify({format:"MOS-Studio/2",version:"2.21",params:draft,radiation:radiationSettings},null,2),"application/json")}
   catch(e){fail(e)}
  };
  $("download").onclick=()=>{if(current)downloadSheet(exportRows(),tab)};

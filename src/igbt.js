@@ -280,4 +280,4 @@ function sweep(raw){
    flags:["POST_PULSE_ONLY","NO_BREAKDOWN","QUASINEUTRAL_1D",...(c.recovery||c.channelRecovery?["HYPOTHETICAL_RECOVERY"]:[]),
      ...(frontier.some(r=>r.maxField_Vcm>1e4)?["HIGH_FIELD"]:[])]},tables:{frontier}};
 }
-module.exports={defaults,parse,parameters,budget,ratio,breakEven,paired,simulate,sweep};
+module.exports={defaults,parse,parameters,budget,ratio,breakEven,paired,simulate,sweep,tail};

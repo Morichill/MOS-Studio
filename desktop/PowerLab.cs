@@ -67,12 +67,15 @@ sealed class PowerLab : Form {
         combo.Items.AddRange(names);combo.SelectedIndex=0;combo.SetBounds(x,y,w,30);parent.Controls.Add(combo);
     }
     public PowerLab(){
-        Text="MOS Studio 2.20    /    Подвижность в кремниевом IGBT";
+        Text="MOS Studio 2.21    /    Подвижность в кремниевом IGBT";
         StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.None;
         Font=regular;BackColor=MosPlot.Paper;ForeColor=Ink;ClientSize=new Size(1192,712);MinimumSize=Size;
         var top=new Panel{Dock=DockStyle.Top,Height=62,BackColor=Ink};Controls.Add(top);
         LabelAt(top,"MOS Studio",20,5,157,50,title,Color.White);
-        LabelAt(top,"IGBT    /    КРЕМНИЙ    /    3300 В",180,9,306,44,regular,Color.FromArgb(167,217,211));
+        LabelAt(top,"IGBT   /   Si   /   3300 В",180,9,184,44,regular,Color.FromArgb(167,217,211));
+        ButtonAt(top,new Button(),"Пассивация",371,14,138,Teal,delegate{
+            using(var anneal=new PassivationLab()){anneal.ShowDialog(this);}
+        });
         ButtonAt(top,open,"Открыть JSON",521,14,147,Slate,Open).Anchor=TR;
         ButtonAt(top,save,"Сохранить JSON",680,14,161,Slate,Save).Anchor=TR;
         ButtonAt(top,folder,"Папка расчёта",853,14,157,Slate,Folder).Anchor=TR;

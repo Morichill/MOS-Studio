@@ -33,11 +33,19 @@ $resources = @('metrics','trace','fields','output','transfer','post','comparison
 $emc = Join-Path $PSScriptRoot 'EmcLab.cs'
 $emcInput = Join-Path $PSScriptRoot 'EmcInput.cs'
 $power = Join-Path $PSScriptRoot 'PowerLab.cs'
+$anneal = Join-Path $PSScriptRoot 'PassivationLab.cs'
+foreach ($example in 'passivate41','divacancy41','pulse41','infrared41') {
+    $resources += "/resource:$(Join-Path $root ('examples/'+$example+'.json')),$($example)json"
+    foreach ($table in 'metrics','depth','thermal','kinetics','iv','tail','diagnostics') {
+        $id = "$example-$table"
+        $resources += "/resource:$(Join-Path $Tables ($id+'.csv')),$id"
+    }
+}
 $resources += @('metrics','iv','depth','tail','channel','mechanisms') | ForEach-Object { "/resource:$(Join-Path $Tables ('igbt40-'+$_+'.csv')),igbt40-$_" }
 $resources += @('igbt','channel','joint','laser') | ForEach-Object { "/resource:$(Join-Path $root ('examples/'+$_+'40.json')),$($_)40json" }
 $resources += @('teng','transients','peaks','borzdov','gate','long','bounds','convergence',
     'mechanisms','partition','steps','weak') | ForEach-Object { "/resource:$(Join-Path $Tables ($_.ToString()+'38.csv')),$($_)38" }
 $resources += @('uncertainty','window','contacts','shape','decayFit','decaySeries') | ForEach-Object { "/resource:$(Join-Path $Tables ($_.ToString()+'39.csv')),$($_)39" }
 $resources += @('teng','borzdov','relax') | ForEach-Object { "/resource:$(Join-Path $root ('examples/'+$_.ToString()+'38.json')),$($_)38json" }
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" "/resource:$bands,bands36" "/resource:$curve,s4curve" "/resource:$scores,s4fit" "/resource:$bandRuns,runs36" "/resource:$bandDepth,depth36" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll $resources $source $extra $plasma $plot $lab $editor $fit $emc $emcInput $power
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" "/resource:$bands,bands36" "/resource:$curve,s4curve" "/resource:$scores,s4fit" "/resource:$bandRuns,runs36" "/resource:$bandDepth,depth36" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll $resources $source $extra $plasma $plot $lab $editor $fit $emc $emcInput $power $anneal
 if ($LASTEXITCODE) {throw "Windows application build failed"}

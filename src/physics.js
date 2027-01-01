@@ -104,8 +104,9 @@ const limits={
 };
 const enums={pumpLaunch:["focus","surface"],epLaw:["fixed","density"],emWave:["two","linear","forward","iterated","causal"],frontModel:["off","reflect","heat","coupled","kinetic"],meltOptics:["solid","liquid"],pairLaw:["wang","abc"],propagation:["rays","wave"],mosModel:["compact","poisson"],bodyMode:["tied","floating"],recombBase:["srh","abc"],solver:["classic","fv"],type:Object.keys(devices),shape:["gauss","ring","super","flat","inverse"],pulse:["gauss","sech","rect","double","satellite","pair"],
  input:["energy","peak","average","fluence"],stack:["soi","bulk"],focusMode:["waist","na"],damage:["off","yield","dose","thermal","manual","measured","addedRate"],source:["front","back"]};
-function validate(p){
- for(const [k,[a,b]] of Object.entries(limits)){
+function validate(p,planeBenchmark=false){
+ for(const [k,[a,limit]] of Object.entries(limits)){
+  const b=planeBenchmark===true&&k==="width"?30000:limit;
   if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||(["pulses","quality","order","gridZ","gridR","gridT","opticalTicks","pumpDiffraction"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" ∈ ["+a+" … "+b+"]");
  }
  for(const [k,keys] of Object.entries(enums))if(!keys.includes(p[k]))throw Error("Неизвестный параметр "+k);
@@ -272,6 +273,7 @@ function mesh(p,b,marks){
    const count=Math.ceil((hi-lo)*32*factor);
    for(let j=1;j<count;j++)cuts.push(swap(z+b2.zr*Math.tan(lo+(hi-lo)*j/count)));
  }
+ if(marks?.annealCuts)for(const u of marks.annealCuts)cuts.push(u*1e-6);
  let Z=gridFromMetric(depth,Math.round((b2?140:104)*factor),features,cuts.map(swap));
  const kinetic=b2&&p.frontModel==="kinetic";
  const pump=kinetic&&p.emWave==="causal"?root.CausalPump.layout(p,b,Z,marks):null;
@@ -287,13 +289,15 @@ function mesh(p,b,marks){
    }
    Z=Float64Array.from(nested);
  }
- const radialFactor=kinetic?p.gridR:1;
+ const radialFactor=kinetic?p.gridR:marks?.annealRadial??1;
  const fullRadial=pump&&p.fullPump?root.CausalPump.fullRings(p,b):null;
  const fullR=fullRadial?.edges;
- const nz=Z.length-1, nr=fullR?fullR.length-1:Math.round((p.propagation==="wave"?62:44)*factor)*radialFactor, rays=Math.round((p.propagation==="wave"?70:44)*factor)*radialFactor;
+ const plane=marks?.annealPlane===true;
+ const nz=Z.length-1, nr=plane?1:fullR?fullR.length-1:Math.round((p.propagation==="wave"?62:44)*factor)*radialFactor;
+ const rays=plane?1:Math.round((p.propagation==="wave"?70:44)*factor)*radialFactor;
  if(pump)root.CausalPump.guardQueue(pump,nr,p.vectorPump);
  const maxW=Math.max(b.radius(0),b.radius(depth),b2?.radius(0)||0,b2?.radius(depth)||0);
- const rmax=fullR?fullR.at(-1):pump?p.pumpRadius*1e-6:Math.max(b.uMax*maxW*1.001,4*Math.max(b.waist,b2?.waist||0),Math.sqrt(4*p.K/(p.Cvol*1e6)*(p.tail+2*b.extent*p.width)*1e-12)*2);
+ const rmax=plane?b.waist/Math.SQRT2:fullR?fullR.at(-1):pump?p.pumpRadius*1e-6:Math.max(b.uMax*maxW*1.001,4*Math.max(b.waist,b2?.waist||0),Math.sqrt(4*p.K/(p.Cvol*1e6)*(p.tail+2*b.extent*p.width)*1e-12)*2);
  const R=vec(nr+1),area=vec(nr),radius=vec(nr),fraction=vec(nr);
  const shape=Math.asinh(rmax/(Math.min(b.waist,b2?.waist??Infinity)*1.2));
  const aperture=p.activeR*1e-6,off=p.offset*1e-6;
@@ -341,7 +345,7 @@ function radialWeights(g,b,p){
 function rayGeometry(g,b,p){
  const {nr,nz,rays,R,z}=g,du=b.uMax/rays,prob=radialWeights(g,b,p),layers=[];
  for(let i=0;i<nz;i++){
-   const w=b.radius(z[i])*du,links=[],starts=new Int32Array(rays+1),area=vec(rays);
+   const w=nr===1?R[1]:b.radius(z[i])*du,links=[],starts=new Int32Array(rays+1),area=vec(rays);
    let j=0;
    for(let a=0;a<rays;a++){
      const ri=a*w,ro=(a+1)*w;
@@ -366,9 +370,9 @@ function attenuation(I,a,b,d){
  const linear=I*u*(y<1e-6?1-y/2+y*y/3:Math.log1p(y)/y);
  return [I-removed,Math.min(removed,linear),Math.max(0,removed-linear)];
 }
-function timeline(p,b){
+function timeline(p,b,resolution=1){
  if(b.pair)return root.PulsePair.timeline(p,b);
- const extent=b.extent*p.width,end=extent+p.tail,scale=[.6,1,1.8][p.quality-1];
+ const extent=b.extent*p.width,end=extent+p.tail,scale=resolution*[.6,1,1.8][p.quality-1];
  const t0=p.pulse==="rect"?-2*extent:-extent;
  const set=new Set([t0,-extent,0,extent,end]);
  if(p.delay>=t0&&p.delay<=end)set.add(p.delay);
@@ -494,13 +498,16 @@ function peakZone(g,data){
  for(let i=0;i<g.nz;i++){const weight=data[i*g.nr+ir]*g.dz[i];total+=weight;mom+=weight*g.z[i]}
  return {peak,z:g.z[iz]*1e6,r:g.radius[ir]*1e6,from:g.Z[a]*1e6,to:g.Z[b+1]*1e6,span:(g.Z[b+1]-g.Z[a])*1e6,centroid:mom/total*1e6,index:ix};
 }
-function simulate(p,marks,progress){
- validate(p);
- const b=beam(p),g=mesh(p,b,marks),geometry=b.pair?{}:rayGeometry(g,b,p),time=timeline(p,b);
+function simulate(p,marks,progress,solidFactory=null){
+ if(marks?.annealPlane&&(!solidFactory||p.propagation!=="rays"))throw Error("Плоская волна доступна только в проверке нагрева.");
+ validate(p,marks?.annealPlane===true);
+ const b=beam(p),g=mesh(p,b,marks),geometry=b.pair?{}:rayGeometry(g,b,p),time=timeline(p,b,marks?.annealTime);
  const {pulse,ts,integral}=time,dual=b.pair?(g.pump?root.CausalPump.make(p,b,g,time):root.PulsePair.make(p,b,g,time)):null;
  const wang=dual&&p.pairLaw==="wang";
  const {nr,nz,k,rays,dz,volume,cv}=g, {layers,prob}=geometry;
  const pairOp=operator(g,false,p),heatOp=operator(g,true,p);
+ if(solidFactory&&(dual||p.type!=="igbt"||p.heatSink!==0))throw Error("Тепловой расчёт пассивации требует одиночного импульса в Si без внешнего стока.");
+ const solid=solidFactory?.(p,b,g,time,heatOp);
  const thermal=dual&&["heat","coupled","kinetic"].includes(p.frontModel)?root.SiFront.thermal(p,g,heatOp):null;
  const kinetic=thermal&&p.frontModel==="kinetic"?root.Kinetics.bath(p,g,thermal):null;
  const recorder=kinetic&&!g.pump?root.Kinetics.recorder(p,b,g):null;
@@ -509,6 +516,7 @@ function simulate(p,marks,progress){
  const coeffB=p.B*1e-6, coeffC=p.auger*1e-12, A=1/(p.tau*1e-9),cool=p.ep*1e-12;
  const Eg=b.alpha>0?Math.min(b.photon,b.m.gap*q):b.m.gap*q,signal=[],EA=p.activation*q/kB,baseActivation=Math.exp(-EA/p.T0);
  let one=0,two=0,passive=0,transmitted=0,escaped=0,outHeat=0,lossN=0,generated=0;
+ let extraReflection=0;
  const probe=locate(g.Z,p.probeZ*1e-6)*nr+locate(g.R,p.probeR*1e-6);
  const probeIn=p.probeR*1e-6<=g.rmax,initial={t:ts[0],power:0,T:p.T0,Tmax:p.T0,N:0,Nmax:0,Ntotal:0,hot:0,
    Tch:p.T0,ng:0,nsheet:0,filled:0,emitted:0,sink:0,light:0,stored:0,lattice:0};
@@ -544,8 +552,20 @@ function simulate(p,marks,progress){
        if(wave)wave.half(i,light);
        const {links,starts,area}=layers[i];
        for(let j=0;j<rays;j++){
-         const P=light[j];if(P<=0)continue;
-         const I=P/area[j],start=starts[j],stop=starts[j+1];
+         let P=light[j];if(P<=0)continue;
+         const start=starts[j],stop=starts[j+1];
+         let band=b.alpha;
+         if(solid?.optics&&g.active[i]){
+           let dT=0;
+           for(let l=start;l<stop;l+=2)dT+=heat[links[l]]*links[l+1];
+           const mult=solid.optics.ratio(300+dT);
+           band*=mult;
+           if(i===0){
+             const r=solid.optics.reflect(300+dT,mult),adjusted=P*(1-r)/(1-b.R);
+             extraReflection+=(P-adjusted)*dt;P=adjusted;
+           }
+         }
+         const I=P/area[j];
          let nBar=0;
          if(wave||p.fca>0||j===0)for(let l=start;l<stop;l+=2)nBar+=n[links[l]]*links[l+1];
          if(j===0&&b.key==="si"&&g.active[i]){
@@ -553,11 +573,11 @@ function simulate(p,marks,progress){
            drudePhase+=waveNumber*drudeFactor*nBar*dz[i];
          }
          const parasitic=p.parasitic*100+p.fca*1e-4*nBar;
-         const alpha=g.active[i]?(b.alpha+parasitic):0,beta=g.active[i]?b.beta:0;
+         const alpha=g.active[i]?(band+parasitic):0,beta=g.active[i]?b.beta:0;
          const [exit,lin,tpa]=attenuation(I,alpha,beta,dz[i]);
          if(wave)wave.update(j,exit/I,g.active[i]?waveNumber*dz[i]*(p.kerr*1e-4*(I+exit)/2-drudeFactor*nBar):0);
          light[j]=exit*area[j];
-         const dE=area[j]*dt,eg=alpha>0?lin*dE*b.alpha/alpha:0,ee=tpa*dE,ep=lin*dE-eg;
+         const dE=area[j]*dt,eg=alpha>0?lin*dE*band/alpha:0,ee=tpa*dE,ep=lin*dE-eg;
          one+=eg;two+=ee;passive+=ep;
          const created=(eg+.5*ee)/b.photon,du=(lin+tpa)*dE;
          generated+=created;
@@ -589,6 +609,7 @@ function simulate(p,marks,progress){
        const next=hot[a]*e+excitation*hotShare;
        const release=hot[a]+excitation-next+(recombined-rad)*Eg;
        if(thermal)thermal.H[a]+=release;
+       else if(solid)solid.H[a]+=release;
        else heat[a]+=release/cv[iz];
        hot[a]=next;
      }
@@ -603,7 +624,8 @@ function simulate(p,marks,progress){
    const change=thermal?thermal.advance(dt,heat,ts[s]):null;
    if(kinetic)Object.assign(change,kinetic.advance(dt,heat));
    recorder?.record(ts[s],n,thermal?.liquid);
-   if(!thermal)transport(heat,g,heatOp,dt,tmp);
+   if(solid)solid.advance(heat,dt,ts[s]);
+   else if(!thermal)transport(heat,g,heatOp,dt,tmp);
    let countA=0,ng=0,Tch=0,nsheet=0,filled=0,TP=0,NP=0,count=0,lattice=0,nonthermal=0;
    for(let i=0;i<nz;i++){
      let ni=0,ti=0,fi=0;
@@ -617,7 +639,7 @@ function simulate(p,marks,progress){
        trap[a]+=(capt/rate-trap[a])*(-Math.expm1(-dt*rate));
        if(dual)countA+=dual.tags[a]*volume[a];
        ni+=density*g.fraction[j];ti+=temp*g.fraction[j];fi+=trap[a]*g.fraction[j];
-       count+=density*volume[a];lattice+=thermal?thermal.H[a]*volume[a]:temp*volume[a]*cv[i];nonthermal+=hot[a]*volume[a];
+       count+=density*volume[a];lattice+=thermal?thermal.H[a]*volume[a]:solid?solid.H[a]*volume[a]:temp*volume[a]*cv[i];nonthermal+=hot[a]*volume[a];
        outHeat+=dt*heatOp.sink[i]*temp*cv[i]*volume[a];
      }
      ng+=ni*g.gate[i];Tch+=ti*g.gate[i];filled+=fi*g.gate[i];nsheet+=ni*g.read[i];
@@ -656,11 +678,12 @@ function simulate(p,marks,progress){
  const U=one+two+passive,end=signal.at(-1),pair=dual?.finish(),fusion=thermal?.finish();
  const motion=kinetic?.finish(),em=recorder?.run();
  const check={
-   optical:Math.abs(b.eff*b.energy-transmitted-U-(pair?.reflected||0)-(pair?.stored||0)-(pair?.radial||0)-(pair?.upstreamAbs||0))/Math.max(1e-40,b.eff*b.energy),
+   optical:Math.abs(b.eff*b.energy-extraReflection-transmitted-U-(pair?.reflected||0)-(pair?.stored||0)-(pair?.radial||0)-(pair?.upstreamAbs||0))/Math.max(1e-40,b.eff*b.energy),
    thermal:Math.abs(U-(end.stored+end.lattice+end.hot+end.emitted+end.sink)*1e-9)/Math.max(1e-40,U),
    carriers:Math.abs(generated-lossN-end.Ntotal)/Math.max(1,generated)
  };
 
+ if(solid)check.reflected_nJ=1e9*(b.energy*p.trans*b.R+extraReflection);
  if(pair){
    check.armA=pair.A.error;check.armB=pair.B.error;
    check.budgetAB=Math.abs(U-pair.A.absorbed-pair.B.absorbed)/Math.max(U,1e-40);

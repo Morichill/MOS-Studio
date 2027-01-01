@@ -18,7 +18,7 @@ if (!$WixDir) {
     Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
 }
 $WixDir = (Resolve-Path -LiteralPath $WixDir).Path
-$version = '2.20.0'
+$version = '2.21.0'
 & (Join-Path $root 'desktop\build.ps1')
 $msi = Join-Path $out "MOS-Studio-$version.msi"
 # Per-user component identity follows the installed relative path.
@@ -58,6 +58,12 @@ $groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter '*40.csv' -F
 $groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -Filter 'igbt40-*.csv' -File | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
 $groups['ContactFiguresDir'] = @(Get-ChildItem (Join-Path $root 'docs/figures/v39') -File -Filter '*.png' | Sort-Object Name | ForEach-Object {'docs\figures\v39\'+$_.Name})
 $groups['PowerFiguresDir'] = @(Get-ChildItem (Join-Path $root 'docs/figures/v40') -File -Filter '*.png' | Sort-Object Name | ForEach-Object {'docs\figures\v40\'+$_.Name})
+$groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -File | Where-Object {
+    $_.Name -like '*41.csv' -or $_.Name -like '*41-*.csv'
+} | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
+$groups.DocsDir += @('docs\Passivation-2.21.md','docs\Passivation-2.21.pdf','docs\Anneal-2.21.md','docs\Transport-2.21.md')
+$groups['AnnealFiguresDir'] = @(Get-ChildItem (Join-Path $root 'docs/figures/v41') -File -Filter '*.png' | Sort-Object Name | ForEach-Object {'docs\figures\v41\'+$_.Name})
+if (!$groups.AnnealFiguresDir.Count) { throw 'No passivation figures in docs/figures/v41' }
 $parts = @()
 $refs = @()
 foreach ($group in $groups.GetEnumerator()) {
@@ -78,7 +84,7 @@ foreach ($group in $groups.GetEnumerator()) {
 }
 $xml = @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-<Product Id="FA4EC578-7707-4F70-BB76-8850516E582B" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
+<Product Id="7EC732C4-EAF0-49CB-BD95-7E133D95B5A7" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
  <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="MOS Studio $version - offline silicon simulator"/>
  <MajorUpgrade DowngradeErrorMessage="A newer MOS Studio is already installed."/>
  <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
@@ -88,7 +94,7 @@ $xml = @"
   <Directory Id="LocalAppDataFolder"><Directory Id="INSTALLDIR" Name="MOS Studio">
    <Directory Id="DataDir" Name="data"/>
    <Directory Id="DocsDir" Name="docs">
-    <Directory Id="FiguresDir" Name="figures"><Directory Id="EmcFiguresDir" Name="v38"/><Directory Id="ContactFiguresDir" Name="v39"/><Directory Id="PowerFiguresDir" Name="v40"/></Directory>
+    <Directory Id="FiguresDir" Name="figures"><Directory Id="EmcFiguresDir" Name="v38"/><Directory Id="ContactFiguresDir" Name="v39"/><Directory Id="PowerFiguresDir" Name="v40"/><Directory Id="AnnealFiguresDir" Name="v41"/></Directory>
    </Directory>
    <Directory Id="ExamplesDir" Name="examples"/>
    <Directory Id="LegacyDir" Name="legacy">
@@ -106,6 +112,8 @@ $xml = @"
    <Shortcut Id="MonteCarlo" Name="MOS Studio - EMC" Target="[INSTALLDIR]MOS-Studio.exe" Arguments="--emc" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="IgbtLab" Name="MOS Studio - IGBT" Target="[INSTALLDIR]MOS-Studio.exe" Arguments="--igbt" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="IgbtPaper" Name="MOS Studio - IGBT Report" Target="[DocsDir]IGBT-2.20.pdf" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="AnnealLab" Name="MOS Studio - Passivation" Target="[INSTALLDIR]MOS-Studio.exe" Arguments="--anneal" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="AnnealPaper" Name="MOS Studio - Passivation Report" Target="[DocsDir]Passivation-2.21.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="EmcPhysics" Name="MOS Studio - EMC Report" Target="[DocsDir]EMC-2.19.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="MosReport" Name="MOS Studio - MOS" Target="[DocsDir]MOS-2.17.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Wang" Name="MOS Studio - Wang" Target="[DocsDir]Wang-2.16.pdf" WorkingDirectory="INSTALLDIR"/>
@@ -119,6 +127,7 @@ $xml = @"
    <RemoveFolder Id="RemoveDataDir" Directory="DataDir" On="uninstall"/>
    <RemoveFolder Id="RemoveContactFigures" Directory="ContactFiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemovePowerFigures" Directory="PowerFiguresDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveAnnealFigures" Directory="AnnealFiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveEmcFigures" Directory="EmcFiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveFigures" Directory="FiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveDocsDir" Directory="DocsDir" On="uninstall"/>
@@ -143,7 +152,8 @@ if ($LASTEXITCODE) { throw 'WiX linker failed' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = Join-Path $out "MOS-Studio-$version-win.zip"
 $items = @('README.md', 'data\README.md','docs\MOS-2.17.md','CONTRIBUTING.md','docs\Release-2.18.md','docs\Release-2.19.md','docs\Release-2.20.md')
-foreach ($key in 'INSTALLDIR','ExamplesDir','DataDir','DocsDir','EmcFiguresDir','ContactFiguresDir','PowerFiguresDir') { $items += $groups[$key] }
+$items += 'docs\Release-2.21.md'
+foreach ($key in 'INSTALLDIR','ExamplesDir','DataDir','DocsDir','EmcFiguresDir','ContactFiguresDir','PowerFiguresDir','AnnealFiguresDir') { $items += $groups[$key] }
 foreach ($shot in 'depth','iv','memory','record') { $items += "docs\figures\v33\$shot.png" }
 foreach ($shot in 'train','scatter','layer','delays') { $items += "docs\figures\v34\$shot.png" }
 foreach ($shot in 'optics','screen','camera','pulse','gate') { $items += "docs\figures\v35\$shot.png" }

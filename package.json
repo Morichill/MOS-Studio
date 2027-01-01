@@ -1,6 +1,6 @@
 {
   "name": "mos-studio",
-  "version": "2.20.0",
+  "version": "2.21.0",
   "private": true,
   "description": "Offline laser response experiments on bulk and SOI nMOS/pMOS, HEMT and IGBT devices",
   "license": "UNLICENSED",
@@ -10,6 +10,9 @@
   "scripts": {
     "build": "node tools/build.cjs && node tools/bundle-console.cjs",
     "build:desktop": "powershell.exe -NoProfile -File desktop/build.ps1",
+    "study:passivate": "node tools/study41.cjs && node tools/reaction41.cjs && node tools/anneal41.cjs",
+    "test:passivate": "node --test tests/*41.test.cjs",
+    "test:anneal": "powershell.exe -NoProfile -File tests/anneal-native.ps1",
     "study:igbt": "node tools/study40.cjs && node tools/limits40.cjs && node tools/gate40.cjs && node tools/bulk40.cjs",
     "test:power": "powershell.exe -NoProfile -File tests/power-native.ps1",
     "test:igbt": "node --test tests/*40.test.cjs",

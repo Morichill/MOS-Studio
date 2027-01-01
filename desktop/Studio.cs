@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using System.Reflection;
-[assembly: AssemblyVersion("2.20.0.0")]
+[assembly: AssemblyVersion("2.21.0.0")]
 [assembly: AssemblyTitle("MOS Studio · Wang")]
 [assembly: AssemblyProduct("MOS Studio")]
 [assembly: AssemblyCompany("Morichill")]
@@ -164,22 +164,25 @@ sealed class Studio:Form {
         b.Cursor=Cursors.Hand;b.Click+=click;parent.Controls.Add(b);
     }
     public Studio(){
-        Text="MOS Studio 2.20   /   Объёмный кремний";
+        Text="MOS Studio 2.21   /   Объёмный кремний";
         Font=Regular;BackColor=Paper;ForeColor=Ink;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(1160,722);MinimumSize=new Size(Width,745);
         var header=new Panel{BackColor=Ink,Height=68,Width=1160,Dock=DockStyle.Top};
         Controls.Add(header);
         TextAt(header,"MOS Studio",24,9,175,46,Title,Color.White);
-        TextAt(header,"КРЕМНИЙ    /    1550 нм    /    NA 0,85",197,12,263,44,Regular,Color.FromArgb(170,215,212));
-        ActionButton(header,new Button(),"IGBT  ·  μ",466,16,117,delegate{
+        TextAt(header,"Si  /  1550 нм  /  NA 0,85",191,12,187,44,Regular,Color.FromArgb(170,215,212));
+        ActionButton(header,new Button(),"IGBT  ·  μ",387,16,107,delegate{
             using(var power=new PowerLab()){power.ShowDialog(this);}
         });
-        ActionButton(header,new Button(),"Монте-Карло",597,16,170,delegate{
+        ActionButton(header,new Button(),"IGBT  ·  отжиг",506,16,140,delegate{
+            using(var anneal=new PassivationLab()){anneal.ShowDialog(this);}
+        });
+        ActionButton(header,new Button(),"Монте-Карло",658,16,146,delegate{
             using(var emc=new EmcLab()){emc.ShowDialog(this);}
         });
         TextAt(header,"WANG   ·   2025",975,14,170,40,Bold,Color.White).Anchor=AnchorStyles.Top|AnchorStyles.Right;
-        ActionButton(header,new Button(),"МОП  ·  2D",781,16,155,delegate{
+        ActionButton(header,new Button(),"МОП  ·  2D",816,16,120,delegate{
             using(var mos=new MosLab()){mos.ShowDialog(this);}
         });
         ActionButton(this,fit,"Порог записи",24,88,148,delegate{Switch(false);});
@@ -430,6 +433,7 @@ sealed class Studio:Form {
         using(var optics=new Plasma()){optics.Verify(folder);}
         using(var mos=new MosLab()){mos.Verify(folder);}
         using(var emc=new EmcLab()){emc.Verify(folder);}
+        using(var anneal=new PassivationLab()){anneal.Verify(folder,false);}
         foreach(string value in new[]{"record","depth","memory","iv"}){
             Switch(value=="depth",value=="memory",value=="iv");
             Refresh();
@@ -462,6 +466,14 @@ sealed class Studio:Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try{
+            if(args.Length==1&&args[0]=="--anneal"){
+                using(var lab=new PassivationLab())Application.Run(lab);
+                return 0;
+            }
+            if(args.Length==2&&args[0]=="--verify-anneal"){
+                using(var lab=new PassivationLab())lab.Verify(args[1],true);
+                return 0;
+            }
             if(args.Length==1&&args[0]=="--igbt"){
                 using(var lab=new PowerLab())Application.Run(lab);
                 return 0;
