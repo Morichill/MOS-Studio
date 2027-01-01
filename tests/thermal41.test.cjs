@@ -1,6 +1,13 @@
 "use strict";
 const {test}=require("node:test"),A=require("node:assert/strict");
 const read=require("../tools/study-table.cjs"),H=require("../src/heating41.js");
+test("the 8 um slice contains far below one expected thermal conversion in the pulse control",()=>{
+ const {estimate}=require("../tools/counts41.cjs"),a=estimate("pulse41");
+ A.ok(a.product>.03&&a.product<.05&&a.independentPoisson<a.bound);
+ A.ok(estimate("pulse41",1,2).product>30);
+ near(estimate("pulse41",1,16).product,estimate("pulse41",1,8).product+estimate("pulse41",8,16).product,1e-10);
+ A.throws(()=>estimate("pulse41",8,1));
+});
 const map=a=>Object.fromEntries(a.map(r=>[r.name,r]));
 const near=(x,y,r)=>A.ok(Math.abs(x-y)<=r*Math.abs(y),x+" vs "+y);
 test("published laser budget and heating location, including a rejected melt",()=>{
