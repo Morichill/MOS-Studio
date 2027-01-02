@@ -42,9 +42,13 @@ const extra={...F.limits,bind_eV:[.5,4],reverseScale:[0,100],barrierVO_eV:[1.2,2
   vo2Scale:[0,4],vo2StarFraction:[0,1],iReturn:[0,1]};
 function parse(raw){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Ожидается объект параметров кислородного отжига.");
- for(const key of Object.keys(raw))if(!Object.hasOwn(defaults,key))throw Error("Неизвестный параметр: "+key);
+ for(const key of Object.keys(raw))if(!["refinement","beta_cmGW"].includes(key)&&!Object.hasOwn(defaults,key))throw Error("Неизвестный параметр: "+key);
+ if(Object.hasOwn(raw,"beta_cmGW")&&(!Number.isFinite(raw.beta_cmGW)||(raw.beta_cmGW<0&&raw.beta_cmGW!==-1)||raw.beta_cmGW>1e5))
+   throw RangeError("beta_cmGW ∈ {−1} или [0 … 100000]");
+ if(Object.hasOwn(raw,"refinement")&&(!Number.isInteger(raw.refinement)||raw.refinement<0||raw.refinement>4))
+   throw RangeError("refinement ∈ [0 … 4]");
  const p={...defaults,...raw};
- X.parse(Object.fromEntries(Object.entries(p).filter(([k])=>Object.hasOwn(X.defaults,k))));
+ X.parse(Object.fromEntries(Object.entries(p).filter(([k])=>Object.hasOwn(X.defaults,k))),1e7);
  F.create(p);
  for(const [k,[a,b]] of Object.entries(extra))if(!Number.isFinite(p[k])||p[k]<a||p[k]>b)
    throw RangeError(k+" ∈ ["+a+" … "+b+"]");
@@ -85,6 +89,10 @@ function flags(c,h,u,r,check,m){
  }
  if(check.maxSupply>.01)list.push("FINITE_OXYGEN");
  if(c.vo2StarFraction)list.push("STAR_FRACTION_ASSUMED");
+ if(c.refinement){
+   list.push("CLUSTER_LOCAL_POTENTIAL","FIXED_INJECTION_300K");
+   if(c.iReturn)list.push("NO_DIMER_CROSS_SECTION");
+ }
  if(r.waveExtrapolated)list.push("WAVE_LOOKUP_LIMIT");
  if(m.neutrality>1e-4||m.lookupError>1e-4)list.push("REFINE_LOOKUP");
  if(m.maxField_Vcm>1e4)list.push("HIGH_FIELD");
@@ -114,6 +122,7 @@ function simulate(raw,options={}){
      ...local,...X.layer(c,g,a,before),...population(s,i),...r,
      Tmax_K:cold?T:h?.peak??T,surface_K:cold?T:Math.max(...thermal.map(t=>t.surface_K)),
      target_K:cold?T:h?.axisPeak??T,flags:flags(c,cold?null:h,u,r,check,m)};
+   if(c.refinement)Object.assign(row,require("./mobility44.js").evaluate(c,g.initial[i],row));
    metrics.push(row);checks[state]=check;
    for(let k=0;k<depth.length;k++){
      const d=depth[k],v=population(s,k);

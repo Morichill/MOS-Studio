@@ -3,10 +3,10 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$pkg = Join-Path $root 'downloads\MOS-Studio-2.23.0.msi'
+$pkg = Join-Path $root 'downloads\MOS-Studio-2.24.0.msi'
 $sum = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt') -Raw).Split(' ')[0]
 if ((Get-FileHash $pkg).Hash -ne $sum) { throw 'MSI digest mismatch' }
-$zip = Join-Path $root 'downloads\MOS-Studio-2.23.0-win.zip'
+$zip = Join-Path $root 'downloads\MOS-Studio-2.24.0-win.zip'
 $zipHash = (Get-Content (Join-Path $root 'downloads\SHA256SUMS.txt'))[1].Split(' ')[0]
 if ((Get-FileHash $zip).Hash -ne $zipHash) { throw 'ZIP digest mismatch' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -50,6 +50,20 @@ foreach ($name in 'oxygen43-depth','oxygen43-metrics','oxygen43-iv','oxygen43-th
     if ($tables43 -notcontains "data/$name.csv") { throw "Missing reference table $name" }
 }
 $oxygenFiles += $tables43 + $figures43
+$oxygenFiles += @('docs/Release-2.24.md','docs/Oxygen-2.24.md','docs/Oxygen-2.24.pdf','docs/Atom-2.24.md','docs/Search-2.24.md')
+$tables44 = @(Get-ChildItem (Join-Path $root 'data') -Filter '*.csv' -File |
+    Where-Object Name -Match '(44|oxygen44-.+)\.csv$' | ForEach-Object {'data/'+$_.Name})
+$figures44 = @(Get-ChildItem (Join-Path $root 'docs/figures/v44') -Filter '*.png' -File | ForEach-Object {'docs/figures/v44/'+$_.Name})
+foreach ($name in 'mesh44','axis44','oxygen44-metrics','oxygen44-depth','oxygen44-iv','oxygen44-thermal','oxygen44-axis-metrics','oxygen44-axis-depth','oxygen44-axis-iv','oxygen44-axis-thermal') {
+    if ($tables44 -notcontains "data/$name.csv") { throw "Missing refined reference $name" }
+}
+foreach ($name in 'mesh','mobility','location','refined','fine-heat','nonlocal','absolute','well') {
+    if ($figures44 -notcontains "docs/figures/v44/oxygen-$name.png") { throw "Missing mesh figure $name" }
+}
+foreach ($name in 'oxygen44','oxygen44-hot','oxygen44-axis','oxygen44-warm') {
+    if ($exampleFiles -notcontains "examples/$name.json") { throw "Missing refined example $name" }
+}
+$oxygenFiles += $tables44 + $figures44
 function Test-OxygenPayload([string]$Solver, [string]$Examples, [string]$Target) {
     $output = Join-Path $Target 'oxygen43'
     node $Solver oxygen (Join-Path $Examples 'oxygen43.json') $output | Out-Null
@@ -69,6 +83,27 @@ function Test-OxygenPayload([string]$Solver, [string]$Examples, [string]$Target)
     }
     foreach ($table in 'metrics','depth','thermal','iv') {
         if ((Get-Item -LiteralPath (Join-Path $output "$table.csv")).Length -eq 0) { throw "Empty oxygen table $table" }
+    }
+    # Low-cost test for the new schema in both installed and portable builds.
+    # Retain the embedded grid level, replacing only the pulse with a dark control.
+    $job = Get-Content -Raw -Encoding UTF8 (Join-Path $Examples 'oxygen44.json') | ConvertFrom-Json
+    if ($job.bind_eV -ne 1 -or $job.refinement -notin 1,2,3,4) { throw 'Invalid refined oxygen example' }
+    $job.energy_nJ = 0
+    $inputFile = Join-Path $Target 'mesh-control.json'
+    $job | ConvertTo-Json | Set-Content -LiteralPath $inputFile -Encoding ascii
+    $control = Join-Path $Target 'mesh-control'
+    node $Solver oxygen $inputFile $control | Out-Null
+    if ($LASTEXITCODE) { throw 'Packaged refined dark control failed' }
+    $report = Get-Content -Raw -Encoding UTF8 (Join-Path $control 'summary.json') | ConvertFrom-Json
+    if ($report.parameters.refinement -ne $job.refinement -or $report.metrics.Count -ne 6 -or
+        $report.metrics[1].state -ne 'dark' -or $report.metrics[5].state -ne 'both') {
+        throw 'Unexpected refined dark control'
+    }
+    foreach ($field in 'atomPpmN','atomPpmP','atomSPpmN','atomSPpmP') {
+        if ($null -eq $report.metrics[1].$field -or $null -eq $report.metrics[5].$field -or
+            [Math]::Abs($report.metrics[5].$field - $report.metrics[1].$field) -gt 1e-8) {
+            throw "Incorrect $field estimate for identical dark histories"
+        }
     }
 }
 function Test-ComparePayload([string]$Solver, [string]$Examples, [string]$Target) {
@@ -148,7 +183,7 @@ try {
         if ($actual -ne (Get-FileHash -LiteralPath (Join-Path $root $rel)).Hash) { throw "ZIP mismatch: $rel" }
     }
     Write-Output "Verified $($portable.Entries.Count) files in portable ZIP."
-    foreach ($entryName in 'examples/oxygen43.json','examples/compare42.json','examples/passivate41.json','examples/joint40.json','MOS-Solve.cjs','examples/smoke38.json','examples/contact39.json','examples/decay39.json','examples/decay39.csv') {
+    foreach ($entryName in 'examples/oxygen44.json','examples/oxygen43.json','examples/compare42.json','examples/passivate41.json','examples/joint40.json','MOS-Solve.cjs','examples/smoke38.json','examples/contact39.json','examples/decay39.json','examples/decay39.csv') {
         $file = Join-Path $unpacked ([IO.Path]::GetFileName($entryName))
         [IO.Compression.ZipFileExtensions]::ExtractToFile($portable.GetEntry($entryName),$file)
     }
@@ -174,7 +209,7 @@ function Invoke-StudioMsi([string]$Action) {
 New-Item -ItemType Directory -Force -Path (Join-Path $root '.build') | Out-Null
 Invoke-StudioMsi 'i'
 try {
-    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.23.0') { throw 'Wrong version' }
+    if ((Get-ItemPropertyValue $key -Name Version) -ne '2.24.0') { throw 'Wrong version' }
     $shell = New-Object -ComObject WScript.Shell
     $links = @{'MOS Studio - IGBT'='MOS-Studio.exe';'MOS Studio - IGBT Report'='docs\IGBT-2.20.pdf';'MOS Studio - EMC'='MOS-Studio.exe';'MOS Studio - EMC Report'='docs\EMC-2.19.pdf';'MOS Studio'='MOS-Studio.exe';'MOS Studio - MOS 2D'='MOS-Studio.exe';'MOS Studio - MOS'='docs\MOS-2.17.pdf';'MOS Studio - Physics'='docs\Physics.pdf';'MOS Studio - Tutorial'='docs\Tutorial.pdf';'MOS Studio - Wang'='docs\Wang-2.16.pdf'}
     $links['MOS Studio - Passivation'] = 'MOS-Studio.exe'
@@ -182,7 +217,7 @@ try {
     $links['MOS Studio - Compare'] = 'MOS-Studio.exe'
     $links['MOS Studio - Compare Report'] = 'docs\Compare-2.22.pdf'
     $links['MOS Studio - Oxygen'] = 'MOS-Studio.exe'
-    $links['MOS Studio - Oxygen Report'] = 'docs\Oxygen-2.23.pdf'
+    $links['MOS Studio - Oxygen Report'] = 'docs\Oxygen-2.24.pdf'
     foreach ($entry in $links.GetEnumerator()) {
         $path = Join-Path $menu ($entry.Key+'.lnk')
         if (!(Test-Path -LiteralPath $path) -or $shell.CreateShortcut($path).TargetPath -ne (Join-Path $dir $entry.Value)) { throw "Bad shortcut: $path" }

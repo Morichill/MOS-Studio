@@ -23,6 +23,7 @@ abstract class Treatment {
     public readonly Options Input;
     public readonly string Folder;
     public readonly Table Metrics,Depth,Transport,Iv,Thermal;
+    protected readonly List<Dictionary<string,string>> MetricRows;
     public readonly string[] Flags;
     public double Center {get{return Number(Input,"center_um");}}
     public double Current {get{return Number(Input,"current_Acm2");}}
@@ -40,6 +41,7 @@ abstract class Treatment {
            states.Any(s=>rows.Count(r=>r["state"]==s)!=1))throw new InvalidDataException("Проверьте режимы в metrics.csv.");
         rows=states.Select(s=>rows.First(r=>r["state"]==s)).ToList();
         Flags=rows.Select(r=>r["flags"]).ToArray();
+        MetricRows=rows;
         Metrics=new Table(rows,String.Join(" ",metricKeys.Distinct()));
         foreach(string k in profiles)columns+=" "+Order(k);
         var profile=Lab.Rows(source,builtIn,"depth");
@@ -295,14 +297,14 @@ abstract class TreatmentLab<T> : Form where T:Treatment {
         status=LabelAt(left,"",15,545,334,67,small,Slate);status.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
     }
 
-    protected void LaserPage(string yieldLabel){
+    protected void LaserPage(string yieldLabel,bool oxygen=false){
         var laser=Page("Лазер");
         Field(laser,"wavelength_nm","Длина волны, нм",0,460,1600);
         Field(laser,"energy_nJ","Энергия импульса, нДж",1,0,1e5);
         Field(laser,"width_ps","Длительность, пс",2,.2,1e4);
         Field(laser,"focus_um","Фокус от эмиттера, мкм",3,0,50);
         Field(laser,"waist_um","Радиус пучка, мкм",4,.5,60);
-        Field(laser,"pulses","Число импульсов",5,1,1e6);
+        Field(laser,"pulses","Число импульсов",5,1,oxygen?1e7:1e6);
         LabelAt(laser,"Поглощение",10,213,122,26,regular,Ink);
         Choice(laser,alpha,134,214,182,"Поглощение","С нагревом α(T)","При 300 К");
         Field(laser,"fca_cm2","Сечение FCA, см²",7,0,1e-15);
@@ -310,9 +312,13 @@ abstract class TreatmentLab<T> : Form where T:Treatment {
         LabelAt(laser,"Оптика",10,315,102,26,regular,Ink);
         Choice(laser,propagation,116,316,200,"Распространение","Волновая","Лучевая");
         help.SetToolTip(propagation,"Волновая модель учитывает эффект Керра и плазменную поправку Друде.");
-        LabelAt(laser,"Указана энергия до отражения. При 808 нм выберите лучевую оптику.",10,348,308,50,small,Slate);
+        if(oxygen){
+            Field(laser,"beta_cmGW","β, см/ГВт · −1 авто",10,-1,1e5);
+            help.SetToolTip(fields["beta_cmGW"],"Межзонное двухфотонное поглощение. −1 выбирает значение модели, 0 выключает этот канал.");
+            LabelAt(laser,"Энергия указана до отражения.",10,377,308,24,small,Slate);
+        }else LabelAt(laser,"Указана энергия до отражения. При 808 нм выберите лучевую оптику.",10,348,308,50,small,Slate);
     }
-    protected TabPage DevicePage(){
+    protected TabPage DevicePage(bool refinement=false){
         var device=Page("Режим");
         Field(device,"bath_K","Температура, К",0,300,500);
         Field(device,"seconds","Общая выдержка, с",1,.001,1e5);
@@ -321,7 +327,11 @@ abstract class TreatmentLab<T> : Form where T:Treatment {
         Field(device,"gate_V","Затвор, В",4,8,20);
         Field(device,"tau_ns","Время жизни, нс",5,300,10000);
         Field(device,"quality","Уровень сетки",8,1,3);
-        interval=LabelAt(device,"",10,319,308,74,small,Slate);
+        if(refinement){
+            Field(device,"refinement","Сгущение z, r, t · 0–4",9,0,4);
+            help.SetToolTip(fields["refinement"],"0 сохраняет сетку 2.23. Уровни 1–4 уточняют поле по глубине, радиусу и времени.");
+        }
+        interval=LabelAt(device,"",10,refinement?349:319,308,refinement?49:74,small,Slate);
         return device;
     }
     protected Options Normalize(Options source){
@@ -340,7 +350,8 @@ abstract class TreatmentLab<T> : Form where T:Treatment {
             if(!(v is double||v is int||v is long||v is decimal))
                 throw new InvalidDataException("Ожидается число в поле «"+fields[key].AccessibleName+"».");
             double x=Number(p,key);
-            bool whole=key=="quality"||key=="pulses"||key=="fpOrder";
+            if(key=="beta_cmGW"&&x<0&&x!=-1)throw new InvalidDataException("Для β укажите −1 или неотрицательное число.");
+            bool whole=key=="quality"||key=="pulses"||key=="fpOrder"||key=="refinement";
             if(!(x>=range[0]&&x<=range[1])||whole&&x!=Math.Floor(x))
                 throw new InvalidDataException(fields[key].AccessibleName+"   ·   "+(whole?"целое число ":"")+Num(range[0])+" … "+Num(range[1]));
             p[key]=x;
@@ -353,7 +364,7 @@ abstract class TreatmentLab<T> : Form where T:Treatment {
             throw new InvalidDataException("Интервал между импульсами менее 20 мкс. Увеличьте выдержку или уменьшите число импульсов.");
         return p;
     }
-    void Apply(Options p){
+    protected void Apply(Options p){
         updating=true;
         try{
             ReadOptions(p);
@@ -387,7 +398,7 @@ abstract class TreatmentLab<T> : Form where T:Treatment {
         }
         return Normalize(p);
     }
-    void Stale(string text){
+    protected void Stale(string text){
         status.ForeColor=Rust;
         status.Text=text+" Показаны предыдущие результаты. Для обновления нажмите «Рассчитать на CPU».";
     }
@@ -439,7 +450,7 @@ abstract class TreatmentLab<T> : Form where T:Treatment {
             }catch(Exception err){Notify(err);}
         }
     }
-    void Write(string file,string filter,Action<string> write){
+    protected void Write(string file,string filter,Action<string> write){
         try{
             using(var dialog=new SaveFileDialog{FileName=file,Filter=filter,OverwritePrompt=true}){
                 if(dialog.ShowDialog(this)==DialogResult.OK)write(dialog.FileName);
@@ -452,9 +463,10 @@ abstract class TreatmentLab<T> : Form where T:Treatment {
     void Export(object sender,EventArgs e){
         Write(Stem+".csv","Данные графика|*.csv",file=>File.WriteAllText(file,graph.Current.Csv(),Utf8));
     }
-    protected void Screenshot(string file){
-        using(var png=new Bitmap(Width,Height)){
-            DrawToBitmap(png,new Rectangle(Point.Empty,Size));png.Save(file,ImageFormat.Png);
+    protected void Screenshot(string file){Screenshot(this,file);}
+    protected static void Screenshot(Control window,string file){
+        using(var png=new Bitmap(window.Width,window.Height)){
+            window.DrawToBitmap(png,new Rectangle(Point.Empty,window.Size));png.Save(file,ImageFormat.Png);
         }
     }
     void ImageExport(object sender,EventArgs e){Write(Stem+".png","Снимок окна|*.png",Screenshot);}

@@ -19,7 +19,7 @@ async function main(args){
  if(workerData?.operation==="mos-emc-replica")return require("../src/replicas.js").worker(workerData.raw,parentPort);
  if(!args.length||args[0]==="--help"){
    console.log([
-     "MOS Studio 2.23 · автономные расчёты · Node.js 22+",
+     "MOS Studio 2.24 · автономные расчёты · Node.js 22+",
      "node MOS-Solve.cjs oxygen examples/oxygen43.json output/oxygen",
      "node MOS-Solve.cjs compare examples/compare42.json output/compare",
      "node MOS-Solve.cjs passivate examples/passivate41.json output/passivation",

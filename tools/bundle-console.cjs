@@ -5,7 +5,7 @@ const fs=require("node:fs"),path=require("node:path");
 const root=path.join(__dirname,"..");
 const files=["constants","physics","mos","wave","front","kinetic","causal","prefocus","pair","plasma",
   "compare","hydrogen42","centres42","beams42","photoH42",
-  "oxygen","oxide43","source43","scatter43",
+  "oxygen","oxide43","source43","scatter43","mobility44","radial44",
   "device","igbt","passivate","anneal41","transport41","traps41","heating41","localization","experiment","march","return-wave","incubation","screening","bands",
   "junction","drift","illumination","transient","aging","mosheat","mos2d","setfit","shot","ensemble",
   "complementary","focus","objective","layers","identify","multigate","intraband",
@@ -15,6 +15,9 @@ const read=require("./study-table.cjs");
 const tables=Object.fromEntries(["overlap33-joint","overlap33-joint-700"].map(k=>[k,
   read(k).map(({weight,relative,density_cm3})=>({weight,relative,density_cm3}))]));
 tables.exposure34=read("exposure34");
+tables.atomPotential44=read("atomPotential44");
+tables.atomPhase44=read("atomPhase44",288);
+tables.centreDevice42=read("centreDevice42",288);
 tables.history34=read("history34").map(({name,nPeak_cm3,dt_ps,Hmax_J_cm3})=>({name,nPeak_cm3,dt_ps,Hmax_J_cm3}));
 tables.layers34=read("layers34").map(({name,z_um,nPeak_cm3,dose_J_cm3,H_J_cm3})=>({name,z_um,nPeak_cm3,dose_J_cm3,H_J_cm3}));
 const modules=files.map(f=>JSON.stringify(f)+":function(module,require){\n"+

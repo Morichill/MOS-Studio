@@ -142,7 +142,8 @@ function pulse(c,settings={}){
    probeZ:c.side==="front"?c.center_um:351-c.center_um,quality:c.quality,tau:c.tau_ns,
    K:148,Cvol:heatCapacity(300)*1e-6,damage:"off",tail:settings.tail_ps??2e7,
    T0:settings.initial_K??300,propagation:settings.wave?"wave":"rays",
-   trans:1,fca:settings.fca_cm2??c.fca_cm2??0,alpha:settings.alpha_cm??-1};
+   trans:1,fca:settings.fca_cm2??c.fca_cm2??0,alpha:settings.alpha_cm??-1,
+   beta:settings.beta_cmGW??c.beta_cmGW??-1};
  if(settings.alphaLaw==="A2"){
    if(c.wavelength_nm!==532)throw Error("Коэффициенты A2 заданы для 532 нм.");
    p.reflect=.374;p.alpha=5020*Math.exp(300/430);
@@ -158,6 +159,7 @@ function pulse(c,settings={}){
  }
  const out={};
  const marks={annealCuts:cuts,annealRadial:settings.radial??1,annealTime:settings.temporal??1,annealPlane:settings.plane===true};
+ if(settings.solidMesh)marks.solidMesh=settings.solidMesh;
  const r=L.simulate(p,marks,null,factory(c,out,settings));
  const end=out.thermal.at(-1);
  out.check={...r.check,absorbed_nJ:r.absorbed*1e9,transmitted_nJ:r.transmitted*1e9,

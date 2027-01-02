@@ -275,6 +275,9 @@ function mesh(p,b,marks){
  }
  if(marks?.annealCuts)for(const u of marks.annealCuts)cuts.push(u*1e-6);
  let Z=gridFromMetric(depth,Math.round((b2?140:104)*factor),features,cuts.map(swap));
+ // Dedicated nested hierarchy for a homogeneous, single-pulse Si slab.
+ const nested=marks?.solidMesh;
+ if(nested)Z=nested.z;
  const kinetic=b2&&p.frontModel==="kinetic";
  const pump=kinetic&&p.emWave==="causal"?root.CausalPump.layout(p,b,Z,marks):null;
  if(pump)Z=pump.Z;
@@ -293,13 +296,13 @@ function mesh(p,b,marks){
  const fullRadial=pump&&p.fullPump?root.CausalPump.fullRings(p,b):null;
  const fullR=fullRadial?.edges;
  const plane=marks?.annealPlane===true;
- const nz=Z.length-1, nr=plane?1:fullR?fullR.length-1:Math.round((p.propagation==="wave"?62:44)*factor)*radialFactor;
- const rays=plane?1:Math.round((p.propagation==="wave"?70:44)*factor)*radialFactor;
+ const nz=Z.length-1, nr=plane?1:nested?nested.nr:fullR?fullR.length-1:Math.round((p.propagation==="wave"?62:44)*factor)*radialFactor;
+ const rays=plane?1:nested?nested.rays:Math.round((p.propagation==="wave"?70:44)*factor)*radialFactor;
  if(pump)root.CausalPump.guardQueue(pump,nr,p.vectorPump);
  const maxW=Math.max(b.radius(0),b.radius(depth),b2?.radius(0)||0,b2?.radius(depth)||0);
  const rmax=plane?b.waist/Math.SQRT2:fullR?fullR.at(-1):pump?p.pumpRadius*1e-6:Math.max(b.uMax*maxW*1.001,4*Math.max(b.waist,b2?.waist||0),Math.sqrt(4*p.K/(p.Cvol*1e6)*(p.tail+2*b.extent*p.width)*1e-12)*2);
  const R=vec(nr+1),area=vec(nr),radius=vec(nr),fraction=vec(nr);
- const shape=Math.asinh(rmax/(Math.min(b.waist,b2?.waist??Infinity)*1.2));
+ const shape=Math.asinh(rmax/(Math.min(b.waist,b2?.waist??Infinity)*(nested?.stretch??1.2)));
  const aperture=p.activeR*1e-6,off=p.offset*1e-6;
  for(let j=0;j<=nr;j++){
    R[j]=fullR?fullR[j]:rmax*Math.sinh(shape*j/nr)/Math.sinh(shape);
@@ -500,6 +503,7 @@ function peakZone(g,data){
 }
 function simulate(p,marks,progress,solidFactory=null){
  if(marks?.annealPlane&&(!solidFactory||p.propagation!=="rays"))throw Error("Плоская волна доступна только в проверке нагрева.");
+ if(marks?.solidMesh&&!solidFactory)throw Error("Нужна тепловая модель однородного Si.");
  validate(p,marks?.annealPlane===true);
  const b=beam(p),g=mesh(p,b,marks),geometry=b.pair?{}:rayGeometry(g,b,p),time=timeline(p,b,marks?.annealTime);
  const {pulse,ts,integral}=time,dual=b.pair?(g.pump?root.CausalPump.make(p,b,g,time):root.PulsePair.make(p,b,g,time)):null;

@@ -1,6 +1,6 @@
 # MOS Studio 2.23.0
 
-[Установщик Windows](https://github.com/Morichill/MOS-Studio/raw/v2.23.0/downloads/MOS-Studio-2.23.0.msi) · [Переносимая сборка](https://github.com/Morichill/MOS-Studio/raw/v2.23.0/downloads/MOS-Studio-2.23.0-win.zip) · [SHA-256](../downloads/SHA256SUMS.txt) · [Статья](Oxygen-2.23.pdf) · [Руководство](Oxygen-2.23.md)
+[Установщик Windows](https://github.com/Morichill/MOS-Studio/raw/v2.23.0/downloads/MOS-Studio-2.23.0.msi) · [Переносимая сборка](https://github.com/Morichill/MOS-Studio/raw/v2.23.0/downloads/MOS-Studio-2.23.0-win.zip) · [SHA-256](../downloads/SHA256SUMS-2.23.0.txt) · [Статья](Oxygen-2.23.pdf) · [Руководство](Oxygen-2.23.md)
 
 ## Кислородная пассивация VO в Si-IGBT
 

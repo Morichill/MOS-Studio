@@ -139,6 +139,7 @@ sealed class AnnealChart : Control {
                 TextAt(g,Number(t),1,(int)y-11,plot.Left-10,MosPlot.Slate,TextFormatFlags.Right);
             }
             var ticks=Ticks(data.X[0],data.X.Last(),Math.Max(3,plot.Width/102));
+            if(data.Axis=="refinement")ticks=data.X;
             if(data.Axis=="pulse")ticks=Discrete?data.X:ticks.Where(t=>Math.Abs(t-Math.Round(t))<1e-10);
             foreach(var t in ticks){
                 float x=PixelX(t);

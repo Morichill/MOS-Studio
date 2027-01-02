@@ -249,4 +249,4 @@ function create(raw={}){
    return out;
  };
 }
-module.exports={create,defaults,crossSection,freeVacancy};
+module.exports={create,defaults,crossSection,freeVacancy,occupancy};

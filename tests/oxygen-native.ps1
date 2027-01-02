@@ -44,7 +44,20 @@ function Assert-OxygenInput($Actual, $Expected, [string]$Name) {
 $example = Get-Content -LiteralPath (Join-Path $root 'examples/oxygen43.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $actual = Get-Content -LiteralPath (Join-Path $report 'oxygen-input.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-OxygenInput $actual $example 'Reference'
+Assert-OxygenValue $actual.refinement 0 'Legacy refinement'
+Assert-OxygenValue $actual.beta_cmGW -1 'Automatic two-photon coefficient'
+$refinedExample = Get-Content -LiteralPath (Join-Path $root 'examples/oxygen44.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$selected = Get-Content -LiteralPath (Join-Path $report 'oxygen-mesh-input.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Assert-OxygenInput $selected $refinedExample 'Grid series'
+$hot = Get-Content -LiteralPath (Join-Path $root 'examples/oxygen44-hot.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$loadedHot = Get-Content -LiteralPath (Join-Path $report 'oxygen-high-beta.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Assert-OxygenInput $loadedHot $hot 'Warm optics control'
+$axis = Get-Content -LiteralPath (Join-Path $root 'examples/oxygen44-axis.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$loadedAxis = Get-Content -LiteralPath (Join-Path $report 'oxygen-axis.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+Assert-OxygenInput $loadedAxis $axis 'Axis control'
+if ($selected.bind_eV -ne 1 -or $selected.refinement -notin 1,2,3,4) { throw 'Incorrect mesh example' }
 $prefix = Join-Path $root 'data/oxygen43-'
+$finePrefix = Join-Path $root 'data/oxygen44-'
 $zeroDir = Join-Path $report 'oxygen-zero-run/output'
 $damageDir = Join-Path $report 'oxygen-damage-run/output'
 $pesolaDir = Join-Path $report 'oxygen-pesola-run/output'
@@ -58,9 +71,11 @@ $preset = Get-Content -LiteralPath (Join-Path $pesolaDir 'input.json') -Raw -Enc
 Assert-OxygenValue $preset.bind_eV 1 'Pesola binding energy'
 Assert-OxygenInput $preset $reference 'Pesola preset'
 $states = 'before','dark','ideal','thermal','photo','both'
-foreach ($case in 'example','zero','damage','pesola') {
+foreach ($case in 'example','zero','damage','pesola','refined') {
     $ui = Get-Content -LiteralPath (Join-Path $report "oxygen-$case-ui.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $source = if ($case -eq 'example') { $prefix+'metrics.csv' } else { Join-Path $report "oxygen-$case-run/output/metrics.csv" }
+    $source = if ($case -eq 'example') { $prefix+'metrics.csv' }
+        elseif ($case -eq 'refined') { $finePrefix+'metrics.csv' }
+        else { Join-Path $report "oxygen-$case-run/output/metrics.csv" }
     $metrics = @(Import-Csv -LiteralPath $source)
     if (($ui.state -join ',') -cne ($states -join ',') -or $metrics.Count -ne 6) { throw "Missing treatments in $case" }
     if ($case -eq 'damage' -and ($ui[5].removed_pct -ge 0 -or $ui[5].ppmN -ge 0 -or $ui[5].selective -ne 0)) {
@@ -79,6 +94,11 @@ foreach ($case in 'example','zero','damage','pesola') {
         if ($case -eq 'zero') {
             foreach ($k in 'removed_pct','ppmN','ppmP','delta_mV') {
                 if ([Math]::Abs([double]$row.$k) -gt 1e-7) { throw "Spurious $k in the null control" }
+            }
+        }
+        if ($case -eq 'refined') {
+            foreach ($k in 'atomPpmN','atomPpmP','atomInitialN','atomInitialP','atomFinalN','atomFinalP','atomFixedON','atomFixedOP','atomSPpmN','atomSPpmP') {
+                Assert-OxygenValue $row.$k $ref.$k "$case $($row.state) $k" 6e-5
             }
         }
     }
@@ -124,6 +144,7 @@ function Assert-OxygenChart([string]$Name, $Source, [string]$Axis, [string[]]$Se
     }
 }
 $depth = @(Import-Csv -LiteralPath ($prefix+'depth.csv'))
+$fineDepth = @(Import-Csv -LiteralPath ($finePrefix+'depth.csv'))
 $thermal = @(Import-Csv -LiteralPath ($prefix+'thermal.csv'))
 $iv = @(Import-Csv -LiteralPath ($prefix+'iv.csv'))
 $zero = @(Import-Csv -LiteralPath (Join-Path $zeroDir 'depth.csv'))
@@ -132,6 +153,10 @@ $pesola = @(Import-Csv -LiteralPath (Join-Path $pesolaDir 'depth.csv'))
 $controls = 'dark','ideal','both'
 $sources = 'thermal','photo','both'
 Assert-OxygenChart removed $depth x_um $controls Removed
+Assert-OxygenChart refined $fineDepth x_um $controls Removed
+Assert-OxygenChart absolute $fineDepth x_um $controls newVO
+Assert-OxygenChart nonlocal $fineDepth x_um $controls Removed
+Assert-OxygenChart fine-heat $fineDepth x_um Tmax_K
 Assert-OxygenChart dark $depth x_um $controls Removed dark
 Assert-OxygenChart zero $zero x_um $controls Removed
 Assert-OxygenChart damage $damage x_um $controls Removed
@@ -151,6 +176,18 @@ Assert-OxygenChart loss $depth x_um $sources Nppm ideal
 Assert-OxygenChart iv $iv J_Acm2 $states _V -Full
 Assert-OxygenChart shift $iv J_Acm2 $states _V before -Shift -Full
 Assert-OxygenChart delta $iv J_Acm2 $sources _V ideal -Shift -Full
+$series = @(Import-Csv -LiteralPath (Join-Path $root 'data/mesh44.csv'))
+if (($series.refinement -join ',') -ne '1,2,3,4') { throw 'Incorrect embedded mesh levels' }
+foreach ($point in $series) {
+    $point | Add-Member -NotePropertyMembers @{limit_pct=50;low_um=7.5;high_um=8.5}
+}
+Assert-OxygenChart mesh $series refinement removed_pct,limit_pct -Full
+Assert-OxygenChart location $series refinement peak_um,low_um,high_um -Full
+Assert-OxygenChart share $series refinement share_pct,limit_pct -Full
+Assert-OxygenChart mobility $series refinement atomPpmN,atomPpmP -Full
+Assert-OxygenChart well $series refinement corePpmN,corePpmP -Full
+Assert-OxygenChart voltage $series refinement delta_mV -Full
+Assert-OxygenChart heating $series refinement peak_K -Full
 $reason = Get-Content -LiteralPath (Join-Path $report 'oxygen-hot.txt') -Raw -Encoding UTF8
 if ($reason -notmatch '1685' -or (Test-Path -LiteralPath (Join-Path $report 'oxygen-hot-run/output/iv.csv'))) {
     throw 'The overheated specimen must report an error and must not yield an IV curve'

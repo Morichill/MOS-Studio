@@ -31,9 +31,33 @@ function observe(c,g,lut,out,T0){
    }
  };
 }
+// Nested 1:2:4 finite volumes, uniform sampling across the focus,
+// smooth sinh tails to both physical surfaces and fixed radial extent.
+function mesh(c,opt={}){
+ const L=c.refinement,zScale=L*(opt.axial??1),rScale=L*(opt.radial??1);
+ const z=[],f=c.focus_um,span=Math.max(2.4,4.8*c.waist_um);
+ const lo=Math.max(0,f-span),hi=Math.min(351,f+span);
+ const n=Math.max(12,Math.ceil((hi-lo)/Math.max(.09,c.waist_um/6)));
+ const h=(hi-lo)/n;
+ function tail(d,reverse){
+   if(d<1e-8)return;
+   const u=Math.asinh(d/1.5),count=Math.ceil(1.5*u/h)*zScale;
+   for(let j=0;j<count;j++){
+     const x=1.5*Math.sinh(u*(reverse?count-j:j+1)/count);
+     z.push((reverse?lo-x:hi+x)*1e-6);
+   }
+ }
+ tail(lo,true);
+ for(let i=0;i<=n*zScale;i++)z.push((lo+(hi-lo)*i/(n*zScale))*1e-6);
+ tail(351-hi,false);
+ z[0]=0;z[z.length-1]=351e-6;
+ return {z:Float64Array.from(z),nr:44*rScale,rays:64*(opt.rays??rScale),stretch:.62};
+}
 function heat(c,options={}){
+ const nested=c.refinement?{solidMesh:mesh(c,options),
+   temporal:(options.temporal??1)*c.refinement/[.6,1,1.8][c.quality-1]}:{};
  return !c.energy_nJ?null:H.pulse(c,{wave:c.propagation==="wave",initial_K:c.bath_K,
-   observer:(...args)=>observe(c,...args),...options});
+   observer:(...args)=>observe(c,...args),...options,...nested});
 }
 // Integrate cell averages over the intersections instead of interpolating
 // the peak reaction rates as point values on mismatched grids.
@@ -161,4 +185,4 @@ function integrate(c,g,u,branch="both",options={}){
  if(!(Math.max(check.V,check.O)<1e-6))throw Error("Нарушен интегральный баланс вакансий или кислорода.");
  return {s:x,check};
 }
-module.exports={rates,observe,heat,overlap,prepare,exchange,supply,integrate};
+module.exports={rates,observe,mesh,heat,overlap,prepare,exchange,supply,integrate};

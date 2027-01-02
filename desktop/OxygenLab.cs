@@ -13,7 +13,7 @@ using Line=MosStudio.AnnealChart.Line;
 using Lab=MosStudio.PassivationLab;
 
 namespace MosStudio {
-sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
+sealed partial class OxygenLab : TreatmentLab<OxygenLab.Results> {
     static readonly string[] States={"before","dark","ideal","thermal","photo","both"};
     static readonly string[] Names={"Исходный","Темновой","Без рождения","Тепловой","Фотоисточник","Оба источника"};
     static readonly string[] Keys={"До","Темн.","Без новых","Тепло","Фото","Оба"};
@@ -26,7 +26,10 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
         new[]{"Осн. n","Волна n","Ядро n","Осн. p","Волна p","Ядро p","Заряд, см⁻³"},
         new[]{"Множ. n","Множ. p","Исходно","Ушло, шт.","Доля, %","Пик, мкм","Отбор"},
         new[]{"Уцелело","Аннигиляц.","Димеры O₂","VO₂ стар.","VO₂ нов.","Своб. O","VO₂* зар."},
-        new[]{"Uкэ, В","τ, нс","μₙ","μₚ","Поверх., К","В слое, К","Пик, К"}
+        new[]{"Uкэ, В","τ, нс","μₙ","μₚ","Поверх., К","В слое, К","Пик, К"},
+        new[]{"Борн n","Ядро n","DFT n","Борн p","Ядро p","DFT p","ΔUкэ, мВ"},
+        new[]{"μₙ до","μₙ после","Δμₙ, O₀","μₚ до","μₚ после","Δμₚ, O₀","Oᵢ, см⁻³"},
+        new[]{"Борн n","DFT n","DFT s · n","Борн p","DFT p","DFT s · p","ΔUкэ, мВ"}
     };
     static readonly string[][] Fields={
         new[]{"removed_pct","peak_um","share_pct","delta_mV","ppmN","ppmP","selective"},
@@ -36,6 +39,12 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
         new[]{"criticalScaleN","criticalScaleP","initialCount","targetCount","share_pct","peak_um","selective"},
         new[]{"created","annihilated","O2i","oldVO2","newVO2","O","vo2StarIons_cm3"},
         new[]{"Vce_V","tauLocal_ns","muN","muP","surface_K","target_K","Tmax_K"}
+    };
+    static readonly string[] AtomTitles={"DFT кластера · Δμ, ppm","DFT · до и после","DFT · s-канал SZV"};
+    static readonly string[][] AtomKeys={
+        new[]{"ppmN","corePpmN","atomPpmN","ppmP","corePpmP","atomPpmP","delta_mV"},
+        new[]{"atomInitialN","atomFinalN","atomFixedON","atomInitialP","atomFinalP","atomFixedOP","O"},
+        new[]{"ppmN","atomPpmN","atomSPpmN","ppmP","atomPpmP","atomSPpmP","delta_mV"}
     };
     const string Peak="Глубина пика положительного удаления в базе. Прочерк означает отсутствие пика.";
     const string Share="Вклад слоя в суммарное положительное удаление в базе.";
@@ -57,7 +66,13 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
             "Вакансии, аннигилировавшие с межузельными Si.","Межузельные димеры кислорода.",
             "VO₂ из исходных вакансий.","VO₂ из новых вакансий.","Оставшийся свободный кислород.","Заряженные комплексы VO₂*."},
         new[]{"Напряжение коллектор–эмиттер при рабочем токе.","Время жизни в центре слоя.","Подвижность электронов, см²/(В·с).",
-            "Подвижность дырок, см²/(В·с).","Максимум температуры на поверхности.","Максимум температуры в центре слоя.","Максимум температуры в образце."}
+            "Подвижность дырок, см²/(В·с).","Максимум температуры на поверхности.","Максимум температуры в центре слоя.","Максимум температуры в образце."},
+        new[]{"Электроны, приборная модель.","Электроны, модельное ядро.","Электроны, DFT кластера и приближение эффективной массы.",
+            "Дырки, приборная модель.","Дырки, модельное ядро.","Дырки, DFT кластера и приближение эффективной массы.","Сдвиг напряжения в приборной модели."},
+        new[]{"Подвижность электронов до обработки.","Подвижность электронов после обработки.","Δμₙ в ppm при неизменной концентрации свободного кислорода.",
+            "Подвижность дырок до обработки.","Подвижность дырок после обработки.","Δμₚ в ppm при неизменной концентрации свободного кислорода.","Оставшийся свободный кислород."},
+        new[]{"Электроны, приборная модель.","Электроны, локальная часть потенциала DFT.","Электроны, с учётом нелокальной части в s-канале SZV.",
+            "Дырки, приборная модель.","Дырки, локальная часть потенциала DFT.","Дырки, с учётом нелокальной части в s-канале SZV.","Сдвиг напряжения в приборной модели."}
     };
     static readonly string[] Notes={
         "Таблица показывает эффекты относительно исходного состояния. Отрицательное удаление означает рост плотности.",
@@ -66,7 +81,10 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
         "Изменение μ в ppm. Столбцы «Ядро» учитывают рассеяние на нейтральном потенциале.",
         "При критическом множителе длины рассеяния VO₂ изменение μ равно нулю. Прочерк означает отсутствие корня.",
         "Концентрации в центре слоя, см⁻³. Модель различает вакансии, существовавшие до отжига и возникшие при нём.",
-        "Подвижности в см²/(В·с) и локальное время жизни даны в центре слоя. Параметры IGBT вычислены после охлаждения."
+        "Подвижности в см²/(В·с) и локальное время жизни даны в центре слоя. Параметры IGBT вычислены после охлаждения.",
+        "DFT кластера, m*, фиксированные n и p. Изменения μ даны в ppm. Для ΔU используется приборная модель.",
+        "Подвижность в см²/(В·с). Столбцы с O₀ показывают изменение μ в ppm при исходной плотности свободного кислорода.",
+        "Δμ в ppm. DFT s учитывает нелокальный s-канал SZV, m* и фикс. n, p. ΔUкэ даёт приборная модель."
     };
     internal enum Kind { Removed, VO, oldVO, newVO, VO2, O, created, annihilated, O2i, Nppm, Pppm, IV, Shift, Sources, Heat, Temperature }
     static readonly string[] Titles={
@@ -79,9 +97,22 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
     static bool IsIV(Kind k){return k==Kind.IV||k==Kind.Shift;}
     static bool Relative(Kind k){return k<=Kind.Shift&&k!=Kind.IV;}
     internal sealed class Results : Treatment {
-        public Results(Options input,string path=null) : base(input,path,"oxygen43",States,Fields.SelectMany(t=>t),
+        public readonly Lab.Table Atom;
+        public readonly int AtomViews;
+        public Results(Options input,string path=null,string example="oxygen43") : base(input,path,example,States,Fields.SelectMany(t=>t),
             "x_um dx_um initial_cm3 Tmax_K thermalFP photoFP",new[]{"VO","VO2","oldVO","newVO","O","created","oldVO2","newVO2","annihilated","O2i","Removed"},"VO"){
             if(Depth["dx_um"].Any(v=>v<=0))throw new InvalidDataException("Проверьте толщины ячеек в depth.csv.");
+            bool nonlocal=MetricRows.Any(r=>r.ContainsKey("atomSPpmN")||r.ContainsKey("atomSPpmP"));
+            if(nonlocal||MetricRows.Any(r=>r.ContainsKey("atomPpmN")||r.ContainsKey("atomPpmP"))){
+                AtomViews=nonlocal?3:2;
+                Atom=new Lab.Table(MetricRows,String.Join(" ",AtomKeys.Take(AtomViews).SelectMany(a=>a).Distinct()));
+                foreach(string carrier in new[]{"N","P"})for(int i=0;i<Atom.Count;i++){
+                    double initial=Atom.At("atomInitial"+carrier,i),final=Atom.At("atomFinal"+carrier,i);
+                    if(initial<=0||final<=0||Differs(initial,Atom.At("atomInitial"+carrier))||
+                       Differs(Atom.At("atomPpm"+carrier,i),1e6*(final-initial)/initial))
+                        throw new InvalidDataException("Проверьте относительное изменение подвижности DFT в metrics.csv.");
+                }
+            }
             ValidatePopulations();
         }
         static bool Differs(double a,double b){
@@ -162,11 +193,22 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
     Kind Selected {get{return (Kind)chart.SelectedIndex;}}
     protected override string Stem {get{return "oxygen-"+Selected.ToString().ToLowerInvariant()+
         (subtract.Enabled&&subtract.SelectedIndex>0?"-minus-"+States[subtract.SelectedIndex]:"");}}
-    public OxygenLab() : base("oxygen","Пассивация VO в кремниевом IGBT","КИСЛОРОД И ВАКАНСИИ","oxygen43",States.Length){
+    public OxygenLab() : base("oxygen","Пассивация VO в кремниевом IGBT","VO + Oᵢ","oxygen43",States.Length){
+        defaults["refinement"]=0;defaults["beta_cmGW"]=-1;
         Initialize();
     }
     protected override Results CreateResults(Options input,string path){return new Results(input,path);}
     protected override void Workspace(){
+        reset.Text="Пример 2.23";
+        help.SetToolTip(reset,"Сопоставить со старым примером при энергии связи 1,6 эВ.");
+        importMenu.Items.Add(new ToolStripSeparator());
+        importMenu.Items.Add("Сетки · встроенный расчёт 1,0 эВ",null,delegate{Primary();});
+        importMenu.Items.Add("Контроль при 500 К · β ≈ 1,472 см/ГВт",null,delegate{HotExample();});
+        importMenu.Items.Add("Пассивация на оси · 338 нДж · сетка 3",null,delegate{AxisExample();});
+        var mesh=ActionAt(reset.Parent,new Button(),"Сетки · 1 эВ",308,14,141,Teal,OpenMesh);
+        mesh.Anchor=TR;mesh.Enabled=reset.Enabled;
+        reset.EnabledChanged+=delegate{mesh.Enabled=reset.Enabled;};
+        help.SetToolTip(mesh,"Сравнить четыре сетки при одной энергии связи. Загрузить расчёт или параметры отдельной сетки.");
         Choice(this,chart,400,80,237,"График",Titles);chart.MaxDropDownItems=Titles.Length;
         Choice(this,range,647,80,137,"Окно глубины","Вблизи слоя","Слой 1 мкм","Весь профиль");
         early.Text="Начало нагрева";early.SetBounds(648,77,144,31);early.Checked=true;early.Visible=false;Controls.Add(early);
@@ -187,7 +229,7 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
         help.SetToolTip(pesola,"Pesola и соавт., таблица VI. Меняется только энергия связи VO₂ относительно VO + O.");
         help.SetToolTip(hypothesis,"Сценарий сильной связи для проверки чувствительности к распаду VO₂.");
         LabelAt(layer,"Оценка Pesola взята из таблицы VI. Кнопки меняют только энергию связи. Для сравнения нажмите «Рассчитать на CPU».",10,319,308,74,small,Slate);
-        LaserPage("Пар Френкеля на фотопару");
+        LaserPage("Пар Френкеля на фотопару",true);
         var source=Page("Рождение");
         Field(source,"fpBarrier_eV","Барьер рождения, эВ",0,2,12);
         Field(source,"fpAttempt_s1","Частота попыток, с⁻¹",1,0,1e16);
@@ -197,7 +239,7 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
         Field(source,"iReturn","Возврат Siᵢ, доля",5,0,1);
         LabelAt(source,"Пары Френкеля",10,223,308,30,bold,Teal);
         LabelAt(source,"Тепловой источник зависит от барьера и частоты попыток. Для фотоисточника задайте выход пар на вкладке «Лазер». Возврат межузельных атомов кремния учитывает их реакцию с VO и VO₂.",10,254,308,133,regular,Slate);
-        var device=DevicePage();
+        var device=DevicePage(true);
         Field(device,"vo2Scale","Длина рассеяния VO₂, ×",6,0,4);
         Field(device,"vo2StarFraction","Доля VO₂* при 300 К",7,0,1);
         var model=Page("Справка");
@@ -218,7 +260,9 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
     protected override void Readout(){
         if(current==null||updating)return;
         int mode=table.SelectedIndex;
-        RenderGrid(Names,Headings[mode],Fields[mode],Hints[mode],j=>current.Metrics);
+        if(mode<0)return;
+        bool atom=mode>=Fields.Length;
+        RenderGrid(Names,Headings[mode],atom?AtomKeys[mode-Fields.Length]:Fields[mode],Hints[mode],j=>atom?current.Atom:current.Metrics);
         for(int i=0;i<States.Length;i++){
             string note="Уменьшение числа центров в слое (до − после)   "+Num(current.Metrics.At("targetCount",i));
             if(!String.IsNullOrEmpty(current.Flags[i]))note+="\r\n"+current.Flags[i].Replace("|","  ·  ");
@@ -229,6 +273,19 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
     protected override void Diagnostics(Results data){
         var flags=new HashSet<string>(data.Flags.SelectMany(s=>s.Split('|')).Where(s=>s.Length>0));
         var notes=new List<string>();
+        double refine=Number(data.Input,"refinement");
+        notes.Add("Сетка "+Num(Number(data.Input,"quality"))+(refine==0?" · расчёт 2.23 без дополнительного сгущения.":" · сгущение z, r и t уровня "+Num(refine)+"."));
+        double beta=Number(data.Input,"beta_cmGW");
+        if(beta>=0)notes.Add("Коэффициент двухфотонного поглощения задан вручную, β = "+Num(beta)+" см/ГВт.");
+        else if(Number(data.Input,"wavelength_nm")==1550&&Number(data.Input,"bath_K")==500)
+            notes.Add("Коэффициент двухфотонного поглощения β = 0,8 см/ГВт взят при 300 К. Влияние подогрева до 500 К можно проверить через «Открыть» → «Контроль при 500 К».");
+        int wanted=Fields.Length+data.AtomViews;
+        if(table.SelectedIndex>=wanted)table.SelectedIndex=3;
+        while(table.Items.Count>wanted)table.Items.RemoveAt(table.Items.Count-1);
+        while(table.Items.Count<wanted)table.Items.Add(AtomTitles[table.Items.Count-Fields.Length]);
+        if(data.Atom!=null){
+            notes.Add("Оценка DFT использует потенциал кластера и приближение эффективной массы. Для сопоставления фиксированы n и p исходного режима при 100 А/см², 8 мкм и 300 К. ВАХ рассчитывается приборной моделью.");
+        }
         double binding=Number(data.Input,"bind_eV");
         notes.Add(binding==1?"Энергия связи VO₂ равна 1,0 эВ по расчёту Pesola и соавт. (таблица VI).":
             "Энергия связи VO₂ "+Num(binding)+" эВ задана как гипотеза. Проверьте результат при 1,0 эВ по Pesola и соавт.");
@@ -260,9 +317,25 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
         graph.ShowData(current.Plot(k,active,range.SelectedIndex,subtract.SelectedIndex,early.Checked));
     }
     protected override void Example(){
+        if(current==null){Primary();return;}
         tabs.SelectedIndex=0;
         Choose(1,2,5);chart.SelectedIndex=0;table.SelectedIndex=0;range.SelectedIndex=0;early.Checked=true;subtract.SelectedIndex=0;
         Display(new Results(Normalize(defaults)),"Показан встроенный расчёт. Флажки в таблице выбирают кривые на графике.");
+    }
+    void Primary(){
+        var series=ReadSeries();ShowMesh(series,series.ExampleLevel);
+    }
+    void AxisExample(){
+        using(var reader=Lab.Resource("oxygen44-axisjson")){
+            var input=Normalize(json.Deserialize<Options>(reader.ReadToEnd()));
+            Choose(1,2,5);chart.SelectedIndex=0;range.SelectedIndex=0;subtract.SelectedIndex=0;
+            Display(new Results(input,null,"oxygen44-axis"),"338 нДж, 600 000 импульсов при 500 К. Профиль усреднён по диску 0,20 мкм. Центральное кольцо рассчитано отдельно в axis44.csv.");
+            table.SelectedIndex=Fields.Length+2;tabs.SelectedIndex=3;
+        }
+    }
+    void HotExample(){
+        using(var reader=Lab.Resource("oxygen44hotjson"))Apply(Normalize(json.Deserialize<Options>(reader.ReadToEnd())));
+        tabs.SelectedIndex=1;Stale("Загружен контроль при 500 К.");
     }
     void VerifyEdits(){
         Lab.CheckSame(current.Input,Input());
@@ -276,9 +349,11 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
             !Object.ReferenceEquals(original,graph.Current))throw new InvalidDataException("Проверьте ввод параметров источника.");
         fields["fpOrder"].Text="1";
         if(fields["fpRef_cm3"].Enabled)throw new InvalidDataException("Проверьте зависимость от порядка процесса.");
-        foreach(string key in new[]{"fpOrder","fpRef_cm3","fpBarrier_eV","vo2Scale","iReturn","vo2StarFraction","bind_eV","reverseScale","other"}){
+        fields["pulses"].Text="10000000";fields["seconds"].Text="200";fields["beta_cmGW"].Text="0";
+        if(Number(Input(),"beta_cmGW")!=0||Number(Input(),"pulses")!=1e7)throw new InvalidDataException("Проверьте ввод β или длины серии.");
+        foreach(string key in new[]{"fpOrder","fpRef_cm3","fpBarrier_eV","vo2Scale","iReturn","vo2StarFraction","bind_eV","reverseScale","other","refinement","pulses","beta_cmGW"}){
             var invalid=Input();
-            invalid[key]=key=="fpOrder"?1.5:key=="vo2Scale"?5:key=="vo2StarFraction"?1.1:-1;
+            invalid[key]=key=="fpOrder"||key=="refinement"?1.5:key=="vo2Scale"?5:key=="vo2StarFraction"?1.1:key=="pulses"?10000001:key=="beta_cmGW"?-.5:-1;
             try{Normalize(invalid);throw new InvalidOperationException("Принято некорректное поле "+key);}
             catch(InvalidDataException){}
         }
@@ -290,11 +365,25 @@ sealed class OxygenLab : TreatmentLab<OxygenLab.Results> {
         path=Path.GetFullPath(path);Directory.CreateDirectory(path);
         ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;Location=new Point(-8100,-8100);
         Show();Application.DoEvents();
-        VerifyEdits();Example();
+        Lab.CheckSame(current.Input,Input());
+        if(current.Atom==null||Number(current.Input,"bind_eV")!=1)throw new InvalidDataException("Проверьте начальную загрузку примера 1,0 эВ.");
+        if(runSolver){
+            var displayed=current;
+            HotExample();
+            if(current!=displayed||Number(Input(),"beta_cmGW")<=0)throw new InvalidDataException("Неверная загрузка контроля 500 К.");
+            File.WriteAllText(Path.Combine(path,"oxygen-high-beta.json"),json.Serialize(Input()),Utf8);
+            AxisExample();
+            Lab.CheckSame(current.Input,Input());
+            if(Number(current.Input,"energy_nJ")!=338||current.AtomViews!=3||Number(current.Input,"refinement")!=3)
+                throw new InvalidDataException("Проверьте встроенный пример при 338 нДж.");
+            File.WriteAllText(Path.Combine(path,"oxygen-axis.json"),json.Serialize(Input()),Utf8);
+        }
+        Example();VerifyEdits();Example();
         Snapshot(path,"removed",Kind.Removed);
         if(runSolver){
             File.WriteAllText(Path.Combine(path,"oxygen-input.json"),json.Serialize(Input()),Utf8);
             ReadGrid(path,"example",States,Fields);
+            VerifyMesh(path);Example();
             tabs.SelectedIndex=1;table.SelectedIndex=6;
             Snapshot(path,"heat",Kind.Heat);Snapshot(path,"temperature",Kind.Temperature);
             tabs.SelectedIndex=2;table.SelectedIndex=1;

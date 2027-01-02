@@ -48,14 +48,15 @@ const limits={
  gate_V:[8,20],tau_ns:[300,1e4],quality:[1,3],vohN_cm2:[1e-18,1e-12],vohP_cm2:[1e-18,1e-12]
 };
 const branches=["before","dark","laser","electron","proton","eLaser","pLaser"];
-function parse(raw){
+function parse(raw,maxPulses=1e6){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Нужен объект параметров сравнения.");
  for(const key of Object.keys(raw))if(!Object.hasOwn(defaults,key))throw Error("Неизвестный параметр: "+key);
  const c={...defaults,...raw};
  for(const [key,[a,b]] of Object.entries(limits)){
    const v=c[key];
-   if(!Number.isFinite(v)||v<a||v>b||(["quality","pulses"].includes(key)&&!Number.isInteger(v)))
-     throw Error(key+" ∈ ["+a+" … "+b+"]");
+   const max=key==="pulses"?maxPulses:b;
+   if(!Number.isFinite(v)||v<a||v>max||(["quality","pulses"].includes(key)&&!Number.isInteger(v)))
+     throw Error(key+" ∈ ["+a+" … "+max+"]");
  }
  if(!["none","surface","bulk","layer"].includes(c.hMode))throw Error("Неизвестный источник водорода.");
  if(!["wave","rays"].includes(c.propagation))throw Error("Неизвестная модель распространения.");
