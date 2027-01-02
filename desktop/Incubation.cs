@@ -53,7 +53,7 @@ sealed class Incubation:Form {
         b.FlatAppearance.BorderSize=0;b.SetBounds(x0,y0,width,37);b.Click+=click;Controls.Add(b);
     }
     public Incubation(){
-        Text="MOS Studio 2.22   /   Память материала";
+        Text="MOS Studio 2.23   /   Память материала";
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterParent;
         Font=new Font("Segoe UI",10);ClientSize=new Size(1110,678);
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;

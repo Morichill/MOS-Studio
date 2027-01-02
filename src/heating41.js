@@ -71,7 +71,7 @@ function factory(c,out,settings){
    const observe=settings.observer?.(g,lut,out,T0);
    out.thermal=[{time_ns:0,axis_K:T0,surface_K:T0,mean_K:T0}];
    out.peak=T0;out.axisPeak=T0;
-   function advance(v,dt,ps,carriers){
+   function advance(v,dt,ps,carriers,pairs){
      // Lag the positive secant heat capacities. Both cells use the same face
      // conductivity. Each split direction conserves the sum of H times volume.
      for(let i=0;i<k;i++){
@@ -111,7 +111,7 @@ function factory(c,out,settings){
        previous[i]=a;
        if(T0+v[i]>out.peak){out.peak=T0+v[i];out.peakZ=(i/nr)|0;out.peakR=i%nr}
      }
-     observe?.(H,dt);
+     observe?.(H,dt,carriers,pairs);
      for(let i=0;i<nz;i++)maxima[i]=Math.max(maxima[i],T0+v[i*nr]);
      let mean=0;
      for(let j=0;j<nr;j++)mean+=(v[lo*nr+j]*(1-w)+v[hi*nr+j]*w)*g.fraction[j];

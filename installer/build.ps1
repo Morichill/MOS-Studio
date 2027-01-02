@@ -18,7 +18,7 @@ if (!$WixDir) {
     Expand-Archive -LiteralPath $archive -DestinationPath $WixDir -Force
 }
 $WixDir = (Resolve-Path -LiteralPath $WixDir).Path
-$version = '2.22.0'
+$version = '2.23.0'
 & (Join-Path $root 'desktop\build.ps1')
 $msi = Join-Path $out "MOS-Studio-$version.msi"
 # Per-user component identity follows the installed relative path.
@@ -71,6 +71,13 @@ $groups.DocsDir += @('docs\Compare-2.22.md','docs\Compare-2.22.pdf','docs\Centre
 $groups['CompareFiguresDir'] = @(Get-ChildItem (Join-Path $root 'docs/figures/v42') -File -Filter '*.png' | Sort-Object Name | ForEach-Object {'docs\figures\v42\'+$_.Name})
 if (!$groups.CompareFiguresDir.Count) { throw 'No comparison figures in docs/figures/v42' }
 if ($groups.ExamplesDir -notcontains 'examples\compare42.json') { throw 'Missing comparison example' }
+$groups.DataDir += @(Get-ChildItem (Join-Path $root 'data') -File | Where-Object {
+    $_.Name -like '*43.csv' -or $_.Name -like 'oxygen43-*.csv'
+} | Sort-Object Name | ForEach-Object {'data\'+$_.Name})
+$groups.DocsDir += @('docs\Oxygen-2.23.md','docs\Oxygen-2.23.pdf','docs\Scatter-2.23.md','docs\Source-2.23.md','docs\Weak-2.23.md')
+$groups['OxygenFiguresDir'] = @(Get-ChildItem (Join-Path $root 'docs/figures/v43') -File -Filter '*.png' | Sort-Object Name | ForEach-Object {'docs\figures\v43\'+$_.Name})
+if (!$groups.OxygenFiguresDir.Count) { throw 'No oxygen figures in docs/figures/v43' }
+if ($groups.ExamplesDir -notcontains 'examples\oxygen43.json') { throw 'Missing oxygen example' }
 $parts = @()
 $refs = @()
 foreach ($group in $groups.GetEnumerator()) {
@@ -91,7 +98,7 @@ foreach ($group in $groups.GetEnumerator()) {
 }
 $xml = @"
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-<Product Id="E7245976-7E5D-4EF8-ACAC-C69267D60850" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
+<Product Id="8F394088-0ABF-4946-80F9-8B1B53F48703" Name="MOS Studio" Language="1033" Version="$version" Manufacturer="Morichill" UpgradeCode="655D5984-F998-4350-850B-915D3DD964D7">
  <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="MOS Studio $version - offline silicon simulator"/>
  <MajorUpgrade DowngradeErrorMessage="A newer MOS Studio is already installed."/>
  <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
@@ -101,7 +108,7 @@ $xml = @"
   <Directory Id="LocalAppDataFolder"><Directory Id="INSTALLDIR" Name="MOS Studio">
    <Directory Id="DataDir" Name="data"/>
    <Directory Id="DocsDir" Name="docs">
-    <Directory Id="FiguresDir" Name="figures"><Directory Id="EmcFiguresDir" Name="v38"/><Directory Id="ContactFiguresDir" Name="v39"/><Directory Id="PowerFiguresDir" Name="v40"/><Directory Id="AnnealFiguresDir" Name="v41"/><Directory Id="CompareFiguresDir" Name="v42"/></Directory>
+    <Directory Id="FiguresDir" Name="figures"><Directory Id="EmcFiguresDir" Name="v38"/><Directory Id="ContactFiguresDir" Name="v39"/><Directory Id="PowerFiguresDir" Name="v40"/><Directory Id="AnnealFiguresDir" Name="v41"/><Directory Id="CompareFiguresDir" Name="v42"/><Directory Id="OxygenFiguresDir" Name="v43"/></Directory>
    </Directory>
    <Directory Id="ExamplesDir" Name="examples"/>
    <Directory Id="LegacyDir" Name="legacy">
@@ -123,6 +130,8 @@ $xml = @"
    <Shortcut Id="AnnealPaper" Name="MOS Studio - Passivation Report" Target="[DocsDir]Passivation-2.21.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="CompareLab" Name="MOS Studio - Compare" Target="[INSTALLDIR]MOS-Studio.exe" Arguments="--compare" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="ComparePaper" Name="MOS Studio - Compare Report" Target="[DocsDir]Compare-2.22.pdf" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="OxygenLab" Name="MOS Studio - Oxygen" Target="[INSTALLDIR]MOS-Studio.exe" Arguments="--oxygen" WorkingDirectory="INSTALLDIR"/>
+   <Shortcut Id="OxygenPaper" Name="MOS Studio - Oxygen Report" Target="[DocsDir]Oxygen-2.23.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="EmcPhysics" Name="MOS Studio - EMC Report" Target="[DocsDir]EMC-2.19.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="MosReport" Name="MOS Studio - MOS" Target="[DocsDir]MOS-2.17.pdf" WorkingDirectory="INSTALLDIR"/>
    <Shortcut Id="Wang" Name="MOS Studio - Wang" Target="[DocsDir]Wang-2.16.pdf" WorkingDirectory="INSTALLDIR"/>
@@ -138,6 +147,7 @@ $xml = @"
    <RemoveFolder Id="RemovePowerFigures" Directory="PowerFiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveAnnealFigures" Directory="AnnealFiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveCompareFigures" Directory="CompareFiguresDir" On="uninstall"/>
+   <RemoveFolder Id="RemoveOxygenFigures" Directory="OxygenFiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveEmcFigures" Directory="EmcFiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveFigures" Directory="FiguresDir" On="uninstall"/>
    <RemoveFolder Id="RemoveDocsDir" Directory="DocsDir" On="uninstall"/>
@@ -162,8 +172,8 @@ if ($LASTEXITCODE) { throw 'WiX linker failed' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = Join-Path $out "MOS-Studio-$version-win.zip"
 $items = @('README.md', 'data\README.md','docs\MOS-2.17.md','CONTRIBUTING.md','docs\Release-2.18.md','docs\Release-2.19.md','docs\Release-2.20.md')
-$items += @('docs\Release-2.21.md','docs\Release-2.22.md')
-foreach ($key in 'INSTALLDIR','ExamplesDir','DataDir','DocsDir','EmcFiguresDir','ContactFiguresDir','PowerFiguresDir','AnnealFiguresDir','CompareFiguresDir') { $items += $groups[$key] }
+$items += @('docs\Release-2.21.md','docs\Release-2.22.md','docs\Release-2.23.md')
+foreach ($key in 'INSTALLDIR','ExamplesDir','DataDir','DocsDir','EmcFiguresDir','ContactFiguresDir','PowerFiguresDir','AnnealFiguresDir','CompareFiguresDir','OxygenFiguresDir') { $items += $groups[$key] }
 foreach ($shot in 'depth','iv','memory','record') { $items += "docs\figures\v33\$shot.png" }
 foreach ($shot in 'train','scatter','layer','delays') { $items += "docs\figures\v34\$shot.png" }
 foreach ($shot in 'optics','screen','camera','pulse','gate') { $items += "docs\figures\v35\$shot.png" }

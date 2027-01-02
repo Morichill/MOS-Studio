@@ -52,9 +52,8 @@ function heat(c,options={}){
 }
 // Integrate optical annuli over each chemistry shell. Split exactly at the
 // observation radius. The external collar participates in lateral diffusion.
-function project(c,g,h){
- const b=K.rates(c.bath_K,"VO"),n=g.x.length;
- const edges=[0,c.radius_um],Tmax=g.x.map(()=>c.bath_K),sampled=vec(n);
+function radialEdges(c,h){
+ const edges=[0,c.radius_um];
  if(h){
    const r=h.g.R,stop=c.radius_um+Math.max(3,3*c.waist_um);
    if(r.at(-1)*1e6<c.radius_um)throw Error("Радиус контроля шире оптического окна.");
@@ -65,6 +64,11 @@ function project(c,g,h){
    if(stop-edges.at(-1)>.001)edges.push(stop);
    edges.sort((a,b)=>a-b);
  }
+ return edges;
+}
+function project(c,g,h){
+ const b=K.rates(c.bath_K,"VO"),n=g.x.length;
+ const edges=radialEdges(c,h),Tmax=g.x.map(()=>c.bath_K),sampled=vec(n);
  const rings=edges.length-1,m=n*rings,D=vec(m),DH=vec(m),release=vec(m),born=vec(m);
  const rates=[],weight=vec(rings),volume=vec(rings);
  const perSecond=c.pulses/c.seconds;
@@ -203,4 +207,4 @@ function integrate(c,g,u,beam,options={}){
  if(!(Math.max(check.VO,check.H,check.O)<1e-5))throw Error("Нарушен баланс VO, O или H при отжиге.");
  return {s:avg,check};
 }
-module.exports={mesh,observer,heat,prepare,integrate,faces,diffuse,project,reaction};
+module.exports={mesh,observer,heat,prepare,integrate,faces,diffuse,project,reaction,radialEdges};

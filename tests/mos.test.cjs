@@ -115,13 +115,14 @@ test("Archived projects load with backward-compatible model defaults",()=>{
  for(const f of fs.readdirSync(dir).filter(f=>f.endsWith(".json"))){
    if(Object.hasOwn(require("./examples40.cjs"),f))continue;
    if(Object.hasOwn(require("./examples41.cjs"),f))continue;
+   if(/^oxygen43(?:-[a-z]+)?\.json$/.test(f))continue;
    if(["compare42.json","compare42-dry.json","compare42-implant.json"].includes(f))continue;
    if(Object.hasOwn(require("./examples37.cjs"),f)||Object.hasOwn(require("./examples38.cjs"),f))continue;
    if(["field33.json","record33.json","train34.json","dense35.json","plasma35.json","bands36.json","field36.json"].includes(f))continue;
    const file=JSON.parse(fs.readFileSync(path.join(dir,f),"utf8"));
    A.ok(file.params,f);
    const p=L.validate({...L.defaults,...file.params});
-   if(!["2.2","2.3","2.4","2.5","2.6","2.7","2.8","2.9","2.10","2.11","2.12","2.13","2.14","2.15","2.16","2.17","2.18","2.19","2.20","2.21","2.22"].includes(file.version))A.equal(p.mosModel,"compact");
+   if(!["2.2","2.3","2.4","2.5","2.6","2.7","2.8","2.9","2.10","2.11","2.12","2.13","2.14","2.15","2.16","2.17","2.18","2.19","2.20","2.21","2.22","2.23"].includes(file.version))A.equal(p.mosModel,"compact");
  }
 });
 test("Gaussian analytical control excludes the buried oxide",()=>{

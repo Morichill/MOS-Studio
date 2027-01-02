@@ -77,7 +77,8 @@ function setup(raw){
 function locality(c,g,s){
  let best=0,peak=-1,all=0,inSlice=0,delta=0,baseline=0,front=0;
  for(let i=0;i<g.x.length;i++){
-   const x=g.x[i],removed=g.initial[i]-s.parent[i]-s.hydrogenated[i],gain=Math.max(0,removed);
+   const second=c.vo2StarFraction===undefined?s.hydrogenated[i]:c.vo2StarFraction*s.product[i];
+   const x=g.x[i],removed=g.initial[i]-s.parent[i]-second,gain=Math.max(0,removed);
    if(x<1){front+=removed*g.dx[i];continue}
    if(gain>best){best=gain;peak=x}
    all+=gain*g.dx[i];

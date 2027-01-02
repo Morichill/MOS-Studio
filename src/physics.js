@@ -625,7 +625,7 @@ function simulate(p,marks,progress,solidFactory=null){
    const change=thermal?thermal.advance(dt,heat,ts[s]):null;
    if(kinetic)Object.assign(change,kinetic.advance(dt,heat));
    recorder?.record(ts[s],n,thermal?.liquid);
-   if(solid)solid.advance(heat,dt,ts[s],n);
+   if(solid)solid.advance(heat,dt,ts[s],n,pairs);
    else if(!thermal)transport(heat,g,heatOp,dt,tmp);
    let countA=0,ng=0,Tch=0,nsheet=0,filled=0,TP=0,NP=0,count=0,lattice=0,nonthermal=0;
    for(let i=0;i<nz;i++){

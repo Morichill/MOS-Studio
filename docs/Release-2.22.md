@@ -1,6 +1,6 @@
 # MOS Studio 2.22.0
 
-[Установщик MSI](https://github.com/Morichill/MOS-Studio/raw/v2.22.0/downloads/MOS-Studio-2.22.0.msi) · [Переносимая сборка ZIP](https://github.com/Morichill/MOS-Studio/raw/v2.22.0/downloads/MOS-Studio-2.22.0-win.zip) · [SHA-256](../downloads/SHA256SUMS.txt) · [Статья](Compare-2.22.pdf) · [Руководство](Compare-2.22.md)
+[Установщик MSI](https://github.com/Morichill/MOS-Studio/raw/v2.22.0/downloads/MOS-Studio-2.22.0.msi) · [Переносимая сборка ZIP](https://github.com/Morichill/MOS-Studio/raw/v2.22.0/downloads/MOS-Studio-2.22.0-win.zip) · [SHA-256](../downloads/SHA256SUMS-2.22.0.txt) · [Статья](Compare-2.22.pdf) · [Руководство](Compare-2.22.md)
 
 ## Сравнение обработок IGBT
 

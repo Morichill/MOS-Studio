@@ -217,7 +217,7 @@ sealed partial class MosLab : Form {
         return options;
     }
     public MosLab(){
-        Text="MOS Studio 2.22    /    Лазерный отклик МОП";
+        Text="MOS Studio 2.23    /    Лазерный отклик МОП";
         StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.None;
         BackColor=MosPlot.Paper;ForeColor=Ink;Font=Regular;ClientSize=new Size(1192,748);
         MinimumSize=Size;

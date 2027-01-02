@@ -5,6 +5,7 @@ const fs=require("node:fs"),path=require("node:path");
 const root=path.join(__dirname,"..");
 const files=["constants","physics","mos","wave","front","kinetic","causal","prefocus","pair","plasma",
   "compare","hydrogen42","centres42","beams42","photoH42",
+  "oxygen","oxide43","source43","scatter43",
   "device","igbt","passivate","anneal41","transport41","traps41","heating41","localization","experiment","march","return-wave","incubation","screening","bands",
   "junction","drift","illumination","transient","aging","mosheat","mos2d","setfit","shot","ensemble",
   "complementary","focus","objective","layers","identify","multigate","intraband",

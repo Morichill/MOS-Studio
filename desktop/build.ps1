@@ -34,6 +34,13 @@ $emc = Join-Path $PSScriptRoot 'EmcLab.cs'
 $emcInput = Join-Path $PSScriptRoot 'EmcInput.cs'
 $power = Join-Path $PSScriptRoot 'PowerLab.cs'
 $anneal = Join-Path $PSScriptRoot 'PassivationLab.cs'
+$treatment = Join-Path $PSScriptRoot 'TreatmentLab.cs'
+$oxygen = Join-Path $PSScriptRoot 'OxygenLab.cs'
+$resources += "/resource:$(Join-Path $root 'examples/oxygen43.json'),oxygen43json"
+foreach ($table in 'metrics','depth','iv','thermal') {
+    $id = "oxygen43-$table"
+    $resources += "/resource:$(Join-Path $Tables ($id+'.csv')),$id"
+}
 $compare = Join-Path $PSScriptRoot 'CompareLab.cs'
 $resources += "/resource:$(Join-Path $root 'examples/compare42.json'),compare42json"
 foreach ($table in 'metrics','depth','iv','thermal','micro') {
@@ -53,5 +60,5 @@ $resources += @('teng','transients','peaks','borzdov','gate','long','bounds','co
     'mechanisms','partition','steps','weak') | ForEach-Object { "/resource:$(Join-Path $Tables ($_.ToString()+'38.csv')),$($_)38" }
 $resources += @('uncertainty','window','contacts','shape','decayFit','decaySeries') | ForEach-Object { "/resource:$(Join-Path $Tables ($_.ToString()+'39.csv')),$($_)39" }
 $resources += @('teng','borzdov','relax') | ForEach-Object { "/resource:$(Join-Path $root ('examples/'+$_.ToString()+'38.json')),$($_)38json" }
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" "/resource:$bands,bands36" "/resource:$curve,s4curve" "/resource:$scores,s4fit" "/resource:$bandRuns,runs36" "/resource:$bandDepth,depth36" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll $resources $source $extra $plasma $plot $lab $editor $fit $emc $emcInput $power $anneal $compare
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /warnaserror+ "/out:$Output" "/resource:$axis,depth" "/resource:$runs,runs" "/resource:$density,density" "/resource:$high,high" "/resource:$device,iv" "/resource:$exposure,exposure" "/resource:$layers,layers" "/resource:$obs,observations" "/resource:$optics,optics" "/resource:$lines,line35" "/resource:$dense,dense" "/resource:$newLayers,denseLayers" "/resource:$bands,bands36" "/resource:$curve,s4curve" "/resource:$scores,s4fit" "/resource:$bandRuns,runs36" "/resource:$bandDepth,depth36" /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll $resources $source $extra $plasma $plot $lab $editor $fit $emc $emcInput $power $anneal $treatment $compare $oxygen
 if ($LASTEXITCODE) {throw "Windows application build failed"}

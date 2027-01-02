@@ -10,7 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows.Forms;
 using System.Reflection;
-[assembly: AssemblyVersion("2.22.0.0")]
+[assembly: AssemblyVersion("2.23.0.0")]
 [assembly: AssemblyTitle("MOS Studio · Wang")]
 [assembly: AssemblyProduct("MOS Studio")]
 [assembly: AssemblyCompany("Morichill")]
@@ -164,14 +164,16 @@ sealed class Studio:Form {
         b.Cursor=Cursors.Hand;b.Click+=click;parent.Controls.Add(b);
     }
     public Studio(){
-        Text="MOS Studio 2.22   /   Объёмный кремний";
+        Text="MOS Studio 2.23   /   Объёмный кремний";
         Font=Regular;BackColor=Paper;ForeColor=Ink;
         AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(1160,722);MinimumSize=new Size(Width,745);
         var header=new Panel{BackColor=Ink,Height=68,Width=1160,Dock=DockStyle.Top};
         Controls.Add(header);
         TextAt(header,"MOS Studio",24,9,175,46,Title,Color.White);
-        TextAt(header,"Si  /  1550 нм  /  NA 0,85",191,12,187,44,Regular,Color.FromArgb(170,215,212));
+        ActionButton(header,new Button(),"Кислород  ·  VO₂",208,16,167,delegate{
+            using(var oxygen=new OxygenLab()){oxygen.ShowDialog(this);}
+        });
         ActionButton(header,new Button(),"IGBT  ·  μ",387,16,107,delegate{
             using(var power=new PowerLab()){power.ShowDialog(this);}
         });
@@ -437,6 +439,7 @@ sealed class Studio:Form {
         using(var emc=new EmcLab()){emc.Verify(folder);}
         using(var anneal=new PassivationLab()){anneal.Verify(folder,false);}
         using(var comparison=new CompareLab()){comparison.Verify(folder,false);}
+        using(var oxygen=new OxygenLab()){oxygen.Verify(folder,false);}
         foreach(string value in new[]{"record","depth","memory","iv"}){
             Switch(value=="depth",value=="memory",value=="iv");
             Refresh();
@@ -469,6 +472,14 @@ sealed class Studio:Form {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try{
+            if(args.Length==1&&args[0]=="--oxygen"){
+                using(var lab=new OxygenLab())Application.Run(lab);
+                return 0;
+            }
+            if(args.Length==2&&args[0]=="--verify-oxygen"){
+                using(var lab=new OxygenLab())lab.Verify(args[1],true);
+                return 0;
+            }
             if(args.Length==1&&args[0]=="--compare"){
                 using(var lab=new CompareLab())Application.Run(lab);
                 return 0;
@@ -511,7 +522,12 @@ sealed class Studio:Form {
             }
             return 0;
         }catch(Exception e){
-            if(args.Length==2)File.WriteAllText(Path.Combine(args[1],"error.txt"),e.ToString());
+            if(args.Length==2&&args[0].StartsWith("--verify",StringComparison.Ordinal)){
+                try {
+                    Directory.CreateDirectory(args[1]);
+                    File.WriteAllText(Path.Combine(args[1],"error.txt"),e.ToString());
+                } catch(IOException){} catch(UnauthorizedAccessException){}
+            }
             else MessageBox.Show(e.Message,"MOS Studio");
             return 1;
         }

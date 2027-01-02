@@ -1,6 +1,6 @@
 {
   "name": "mos-studio",
-  "version": "2.22.0",
+  "version": "2.23.0",
   "private": true,
   "description": "Offline laser response experiments on bulk and SOI nMOS/pMOS, HEMT and IGBT devices",
   "license": "UNLICENSED",
@@ -10,6 +10,8 @@
   "scripts": {
     "build": "node tools/build.cjs && node tools/bundle-console.cjs",
     "build:desktop": "powershell.exe -NoProfile -File desktop/build.ps1",
+    "study:oxygen": "node tools/study43.cjs && node tools/source43.cjs && node tools/scatter43.cjs && node tools/grid43.cjs && node tools/threshold43.cjs && node tools/sweep43.cjs && node tools/replay43.cjs && node tools/electric43.cjs && node tools/pesola43.cjs && node tools/weak43.cjs && node tools/depth43.cjs",
+    "test:oxygen": "node --test tests/*43.test.cjs",
     "study:compare": "node tools/study42.cjs && node tools/selection42.cjs && node tools/charge42.cjs && node tools/layer42.cjs && node tools/matched42.cjs && node tools/implant42.cjs && node tools/donors42.cjs && node tools/beams42.cjs && node tools/centres42.cjs --screen && node tools/centres42.cjs --device && node tools/centres42.cjs",
     "test:compare": "node --test tests/*42.test.cjs",
     "study:passivate": "node tools/study41.cjs && node tools/reaction41.cjs && node tools/anneal41.cjs",

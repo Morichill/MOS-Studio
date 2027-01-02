@@ -67,7 +67,7 @@ sealed class PowerLab : Form {
         combo.Items.AddRange(names);combo.SelectedIndex=0;combo.SetBounds(x,y,w,30);parent.Controls.Add(combo);
     }
     public PowerLab(){
-        Text="MOS Studio 2.22    /    Подвижность в кремниевом IGBT";
+        Text="MOS Studio 2.23    /    Подвижность в кремниевом IGBT";
         StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.None;
         Font=regular;BackColor=MosPlot.Paper;ForeColor=Ink;ClientSize=new Size(1192,712);MinimumSize=Size;
         var top=new Panel{Dock=DockStyle.Top,Height=62,BackColor=Ink};Controls.Add(top);

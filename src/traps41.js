@@ -13,7 +13,7 @@ function species(c){
    const both=name==="VOH"&&c.vohN_cm2!==undefined;
    const cn=(both?c.vohN_cm2:c.sigmaN_cm2)*1e7*scale;
    const cp=(both?c.vohP_cm2:c.sigmaP_cm2)*1e7*scale;
-   const [start,...energies]=both?[1,.28,-.32]:levels[name];
+   const [start,...energies]=name==="VO2star"?[0,-.05]:both?[1,.28,-.32]:levels[name];
    const transitions=energies.map(E=>{
      const n1=E<0?2.8e4*Math.exp(E/theta):ni*ni/(1.04e4*Math.exp(-E/theta));
      return {n1,p1:ni*ni/n1};
@@ -33,7 +33,8 @@ function species(c){
    }
    return {name,moments,transitions};
  }
- return [build(c.species),build(c.species==="VO"?"VOH":"V2O")];
+ const second=c.vo2StarFraction!==undefined?"VO2star":c.species==="VO"?"VOH":"V2O";
+ return [build(c.species),build(second)];
 }
 function site(defs,parent,product,ND){
  const A=parent/scale,B=product/scale;
@@ -80,7 +81,8 @@ function make(c,s,tab,{indices,dx,don,rate,mn,mp,lambda},options={}){
    return {charge,z2,loss:options.noCapture?0:loss,muN:1/(1/latticeN[i]+invN),muP:1/(1/latticeP[i]+invP)};
  }
  const sites=indices.map((k,i)=>{
-   const A=s.parent[k],B=c.species==="VO"?s.hydrogenated[k]:s.product[k];
+   const A=s.parent[k],B=c.vo2StarFraction!==undefined?s.product[k]*c.vo2StarFraction:
+     c.species==="VO"?s.hydrogenated[k]:s.product[k];
    const D=don[i],defects=A+B>1?site(defs,A,B,D):null;
    eqN[i]=defects?.n0??(D+Math.sqrt(D*D+4*ni*ni))/2;
    eqP[i]=ni*ni/eqN[i];
